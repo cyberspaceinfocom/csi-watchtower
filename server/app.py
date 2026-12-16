@@ -165,6 +165,7 @@ DEFAULT_CONNECTORS: dict[str, dict[str, Any]] = {
         "api_password": os.getenv("WAZUH_API_PASSWORD", ""),
         "indexer_user": os.getenv("WAZUH_INDEXER_USER", "admin"),
         "indexer_password": os.getenv("WAZUH_INDEXER_PASSWORD", ""),
+        "registration_password": os.getenv("WAZUH_REGISTRATION_PASSWORD", ""),
         "min_level": 3,
     },
     "meshcentral": {
@@ -1331,7 +1332,7 @@ async def api_delete_app_rule(rid: int) -> dict[str, Any]:
     return {"status": "ok"}
 
 
-SECRET_CFG_KEYS = {"password", "api_password", "indexer_password", "api_token", "app_token", "user_token", "telegram_bot_token"}
+SECRET_CFG_KEYS = {"password", "api_password", "indexer_password", "registration_password", "api_token", "app_token", "user_token", "telegram_bot_token"}
 MASK_SENTINEL = "••••••••"
 
 
@@ -1412,6 +1413,7 @@ def _build_bootstrap_manifest(request: Request, full_bundle: bool = True, includ
             "manager_host": host,
             "port": 1514,
             "reg_port": 1515,
+            "registration_password": str(waz_cfg.get("registration_password") or "").strip(),
         },
         "meshcentral": {
             "enabled": bool(full_bundle and (mesh_cfg.get("public_url") or mesh_cfg.get("url")) and mesh_cfg.get("mesh_group_id")),
@@ -1520,13 +1522,15 @@ async def api_onboarding_script(
         win_extra = []
         if waz.get("enabled") and waz.get("manager_host"):
             wh = waz["manager_host"]
+            wpass = waz.get("registration_password", "")
+            wpass_arg = f' WAZUH_REGISTRATION_PASSWORD=`"{wpass}`"' if wpass else ""
             win_extra.append(f"""
 Write-Host "[CSI WatchTower] Installing & enrolling Wazuh SIEM Agent -> {wh} ..." -ForegroundColor Cyan
 try {{
     if (-not (Get-Service WazuhSvc -ErrorAction SilentlyContinue)) {{
         $WazMsi = "$env:TEMP\\wazuh-agent.msi"
         Invoke-WebRequest -Uri "https://packages.wazuh.com/4.x/windows/wazuh-agent-4.14.0-1.msi" -OutFile $WazMsi -UseBasicParsing
-        Start-Process msiexec.exe -Wait -ArgumentList "/i `"$WazMsi`" /q WAZUH_MANAGER=`"{wh}`""
+        Start-Process msiexec.exe -Wait -ArgumentList "/i `"$WazMsi`" /q WAZUH_MANAGER=`"{wh}`"{wpass_arg}"
         Start-Service WazuhSvc -ErrorAction SilentlyContinue
         Remove-Item $WazMsi -Force -ErrorAction SilentlyContinue
     }}
@@ -1663,16 +1667,26 @@ echo "  Uninstall: launchctl unload '$PLIST' && rm -rf '$PLIST' '$INSTALL_DIR'"
         lin_extra = []
         if waz.get("enabled") and waz.get("manager_host"):
             wh = waz["manager_host"]
+            wpass = waz.get("registration_password", "")
+            wpass_cmd = (
+                f"\n  printf '%s' '{wpass}' > /var/ossec/etc/authd.pass && chmod 640 /var/ossec/etc/authd.pass && chown root:wazuh /var/ossec/etc/authd.pass 2>/dev/null || true"
+                if wpass else ""
+            )
             lin_extra.append(f"""
-if ! [ -f /var/ossec/bin/wazuh-control ] && command -v apt-get >/dev/null 2>&1; then
-  echo "[CSI WatchTower] Installing & enrolling Wazuh SIEM Agent -> {wh} ..."
-  curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import 2>/dev/null || true
-  chmod 644 /usr/share/keyrings/wazuh.gpg 2>/dev/null || true
-  echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" > /etc/apt/sources.list.d/wazuh.list
-  apt-get update -qq >/dev/null 2>&1 || true
-  WAZUH_MANAGER="{wh}" DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wazuh-agent >/dev/null 2>&1 || true
-  systemctl daemon-reload 2>/dev/null || true
-  systemctl enable --now wazuh-agent 2>/dev/null || true
+if command -v apt-get >/dev/null 2>&1; then
+  if ! [ -f /var/ossec/bin/wazuh-control ]; then
+    echo '[CSI WatchTower] Installing & enrolling Wazuh SIEM Agent -> {wh} ...'
+    curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import 2>/dev/null || true
+    chmod 644 /usr/share/keyrings/wazuh.gpg 2>/dev/null || true
+    echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" > /etc/apt/sources.list.d/wazuh.list
+    apt-get update -qq >/dev/null 2>&1 || true
+    WAZUH_MANAGER='{wh}' DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wazuh-agent >/dev/null 2>&1 || true
+  fi
+  if [ -d /var/ossec/etc ]; then{wpass_cmd}
+    systemctl daemon-reload 2>/dev/null || true
+    systemctl enable wazuh-agent 2>/dev/null || true
+    systemctl restart wazuh-agent 2>/dev/null || true
+  fi
 fi""")
         if mesh.get("enabled") and mesh.get("public_url") and mesh.get("mesh_group_id"):
             mu, mg = mesh["public_url"].rstrip("/"), mesh["mesh_group_id"]

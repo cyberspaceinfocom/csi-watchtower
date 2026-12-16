@@ -91,17 +91,27 @@ WantedBy=multi-user.target
     companion_blocks = []
     if waz.get("enabled") and waz.get("manager_host"):
         whost = waz["manager_host"]
+        wpass = waz.get("registration_password", "")
+        wpass_cmd = (
+            f"\n  printf '%s' '{wpass}' > /var/ossec/etc/authd.pass && chmod 640 /var/ossec/etc/authd.pass && chown root:wazuh /var/ossec/etc/authd.pass 2>/dev/null || true"
+            if wpass else ""
+        )
         companion_blocks.append(f"""
 # Companion 1: Wazuh SIEM Agent (auto-enrolled to {whost})
-if ! [ -f /var/ossec/bin/wazuh-control ] && command -v apt-get >/dev/null 2>&1; then
-  echo "[CSI WatchTower] Installing & enrolling Wazuh SIEM Agent -> {whost} ..."
-  curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import 2>/dev/null || true
-  chmod 644 /usr/share/keyrings/wazuh.gpg 2>/dev/null || true
-  echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" > /etc/apt/sources.list.d/wazuh.list
-  apt-get update -qq >/dev/null 2>&1 || true
-  WAZUH_MANAGER="{whost}" DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wazuh-agent >/dev/null 2>&1 || true
-  systemctl daemon-reload 2>/dev/null || true
-  systemctl enable --now wazuh-agent 2>/dev/null || true
+if command -v apt-get >/dev/null 2>&1; then
+  if ! [ -f /var/ossec/bin/wazuh-control ]; then
+    echo '[CSI WatchTower] Installing & enrolling Wazuh SIEM Agent -> {whost} ...'
+    curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import 2>/dev/null || true
+    chmod 644 /usr/share/keyrings/wazuh.gpg 2>/dev/null || true
+    echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" > /etc/apt/sources.list.d/wazuh.list
+    apt-get update -qq >/dev/null 2>&1 || true
+    WAZUH_MANAGER='{whost}' DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wazuh-agent >/dev/null 2>&1 || true
+  fi
+  if [ -d /var/ossec/etc ]; then{wpass_cmd}
+    systemctl daemon-reload 2>/dev/null || true
+    systemctl enable wazuh-agent 2>/dev/null || true
+    systemctl restart wazuh-agent 2>/dev/null || true
+  fi
 fi
 """)
 
@@ -256,13 +266,15 @@ def build_windows_bat(
     extra_steps = []
     if waz.get("enabled") and waz.get("manager_host"):
         whost = waz["manager_host"]
+        wpass = waz.get("registration_password", "")
+        wpass_arg = f' WAZUH_REGISTRATION_PASSWORD=`"{wpass}`"' if wpass else ""
         extra_steps.append(f"""
 Write-Host "[Companion] Installing & enrolling Wazuh SIEM Agent -> {whost} ..." -ForegroundColor Cyan
 try {{
     if (-not (Get-Service WazuhSvc -ErrorAction SilentlyContinue)) {{
         $WazMsi = "$env:TEMP\\wazuh-agent.msi"
         Invoke-WebRequest -Uri "https://packages.wazuh.com/4.x/windows/wazuh-agent-4.14.0-1.msi" -OutFile $WazMsi -UseBasicParsing
-        Start-Process msiexec.exe -Wait -ArgumentList "/i `"$WazMsi`" /q WAZUH_MANAGER=`"{whost}`""
+        Start-Process msiexec.exe -Wait -ArgumentList "/i `"$WazMsi`" /q WAZUH_MANAGER=`"{whost}`"{wpass_arg}"
         Start-Service WazuhSvc -ErrorAction SilentlyContinue
         Remove-Item $WazMsi -Force -ErrorAction SilentlyContinue
     }}

@@ -150,6 +150,14 @@ def main() -> None:
                     env_map[k] = v
         except Exception:
             pass
+        reg_pass = ""
+        try:
+            reg_pass = subprocess.check_output(
+                ["docker", "exec", "csi-wazuh-manager", "cat", "/var/ossec/etc/authd.pass"],
+                text=True, stderr=subprocess.DEVNULL,
+            ).strip()
+        except Exception:
+            pass
         _wire("wazuh", {
             "manager_url": "https://127.0.0.1:55000",
             "indexer_url": "https://127.0.0.1:9200",
@@ -158,6 +166,7 @@ def main() -> None:
             "api_password": env_map.get("API_PASSWORD", ""),
             "indexer_user": env_map.get("INDEXER_USERNAME", "admin"),
             "indexer_password": env_map.get("INDEXER_PASSWORD", ""),
+            "registration_password": reg_pass,
             "min_level": 3,
         })
 
