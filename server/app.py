@@ -40,9 +40,14 @@ from connectors import (
     simple_ping_connector,
     wazuh_summary,
 )
+from installer_builder import (
+    build_linux_deb,
+    build_macos_command,
+    build_windows_bat,
+)
 
 APP_TITLE = "CSI WatchTower"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_PATH = BASE_DIR / "templates" / "index.html"
@@ -1346,6 +1351,52 @@ async def api_download_agent_script(request: Request, key: str = "") -> Response
         media_type="text/x-python",
         headers={"Content-Disposition": 'attachment; filename="watchtower_bridge.py"'},
     )
+
+
+@app.get("/api/agent/installer/{platform_id}")
+async def api_download_one_click_installer(
+    platform_id: str,
+    request: Request,
+    include_aw: bool = False,
+    key: str = "",
+) -> Response:
+    expected = _get_agent_key()
+    if AUTH_PASSWORD and not _is_authenticated(request):
+        if not key or not hmac.compare_digest(key.strip(), expected):
+            raise HTTPException(status_code=401, detail="Valid key or admin login required")
+    server_url = str(request.base_url).rstrip("/")
+    pid = platform_id.strip().lower()
+
+    if pid == "linux-deb":
+        if not AGENT_SCRIPT_PATH.exists():
+            raise HTTPException(status_code=404, detail="Agent script missing on server")
+        deb_bytes = build_linux_deb(
+            server_url=server_url,
+            agent_key=expected,
+            agent_py_bytes=AGENT_SCRIPT_PATH.read_bytes(),
+            version=APP_VERSION,
+            include_aw=include_aw,
+        )
+        return Response(
+            content=deb_bytes,
+            media_type="application/vnd.debian.binary-package",
+            headers={"Content-Disposition": f'attachment; filename="csi-watchtower-agent_{APP_VERSION}_all.deb"'},
+        )
+    if pid == "windows":
+        bat = build_windows_bat(server_url=server_url, agent_key=expected, include_aw=include_aw)
+        return Response(
+            content=bat.encode("utf-8"),
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": 'attachment; filename="CSI-WatchTower-Agent-Setup.bat"'},
+        )
+    if pid == "macos":
+        cmd = build_macos_command(server_url=server_url, agent_key=expected, include_aw=include_aw)
+        return Response(
+            content=cmd.encode("utf-8"),
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": 'attachment; filename="CSI-WatchTower-Agent-Setup.command"'},
+        )
+    raise HTTPException(status_code=400, detail="Supported installers: linux-deb, windows, macos")
 
 
 @app.get("/api/onboarding/script")

@@ -1,0 +1,330 @@
+"""
+CSI WatchTower — Zero-Config 1-Click Client Installer Generator (MIT License)
+Dynamically builds pre-configured OS installers with this server's URL and
+Agent Enrollment Key already baked inside — zero typing required on staff PCs:
+  1. Linux Ubuntu/Debian .deb package (double-click in Software Center / apt install)
+  2. Windows .bat setup (double-click -> auto-UAC -> auto-Python -> Scheduled Task)
+  3. macOS .command setup (double-click in Finder -> LaunchAgent)
+"""
+
+from __future__ import annotations
+
+import base64
+import gzip
+import io
+import tarfile
+import time
+
+
+def _ar_entry(name: str, data: bytes) -> bytes:
+    """Build a valid BSD/GNU Debian `ar` archive member (60-byte header + data)."""
+    mtime = int(time.time())
+    hdr = (
+        f"{name:<16}"
+        f"{mtime:<12}"
+        f"{0:<6}"
+        f"{0:<6}"
+        f"{'100644':<8}"
+        f"{len(data):<10}"
+        "`\n"
+    ).encode("ascii")
+    assert len(hdr) == 60
+    pad = b"\n" if len(data) % 2 == 1 else b""
+    return hdr + data + pad
+
+
+def _make_tar_gz(files: list[tuple[str, bytes, int]]) -> bytes:
+    buf = io.BytesIO()
+    now = int(time.time())
+    with gzip.GzipFile(fileobj=buf, mode="wb", mtime=now) as gz:
+        with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as tf:
+            for path, content, mode in files:
+                ti = tarfile.TarInfo(name=path)
+                ti.size = len(content)
+                ti.mode = mode
+                ti.mtime = now
+                ti.uid = 0
+                ti.gid = 0
+                ti.uname = "root"
+                ti.gname = "root"
+                tf.addfile(ti, io.BytesIO(content))
+    return buf.getvalue()
+
+
+def build_linux_deb(
+    server_url: str,
+    agent_key: str,
+    agent_py_bytes: bytes,
+    version: str = "1.2.0",
+    include_aw: bool = False,
+) -> bytes:
+    """Pure-Python builder for a valid Ubuntu/Debian .deb package pre-baked with Server URL & Key."""
+    srv = server_url.rstrip("/")
+
+    agent_env = (
+        f"WATCHTOWER_SERVER={srv}\n"
+        f"WATCHTOWER_AGENT_KEY={agent_key}\n"
+        "WATCHTOWER_STATE_DIR=/opt/csi-watchtower-agent/state\n"
+    ).encode("utf-8")
+
+    systemd_unit = """[Unit]
+Description=CSI WatchTower Upper-Layer Client Bridge Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/opt/csi-watchtower-agent/agent.env
+ExecStart=/opt/csi-watchtower-agent/venv/bin/python /opt/csi-watchtower-agent/watchtower_bridge.py --interval 30
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+""".encode("utf-8")
+
+    aw_block = ""
+    if include_aw:
+        aw_block = """
+# Optional companion: ActivityWatch Linux bundle
+if ! command -v aw-qt >/dev/null 2>&1 && ! [ -d /opt/activitywatch ]; then
+  echo "[CSI WatchTower] Downloading ActivityWatch companion..."
+  AW_URL="$(curl -fsSL https://api.github.com/repos/ActivityWatch/activitywatch/releases/latest 2>/dev/null | grep -oE 'https://[^\"]+linux-x86_64\\.zip' | head -n 1 || true)"
+  if [ -n "$AW_URL" ]; then
+    mkdir -p /opt/activitywatch
+    curl -fsSL "$AW_URL" -o /tmp/aw.zip && python3 -m zipfile -e /tmp/aw.zip /opt/activitywatch && rm -f /tmp/aw.zip || true
+  fi
+fi
+"""
+
+    postinst = f"""#!/bin/sh
+set -e
+INSTALL_DIR="/opt/csi-watchtower-agent"
+mkdir -p "$INSTALL_DIR/state"
+chmod 600 "$INSTALL_DIR/agent.env"
+
+# Auto-detect real non-root desktop user
+DESKTOP_USER=""
+if [ -n "${{SUDO_USER:-}}" ] && [ "$SUDO_USER" != "root" ]; then
+  DESKTOP_USER="$SUDO_USER"
+else
+  DESKTOP_USER="$(who 2>/dev/null | awk '$1 != "root" {{print $1; exit}}' || true)"
+fi
+if [ -z "$DESKTOP_USER" ]; then
+  for h in /home/*; do
+    if [ -d "$h" ]; then
+      DESKTOP_USER="$(basename "$h")"
+      break
+    fi
+  done
+fi
+if [ -n "$DESKTOP_USER" ]; then
+  grep -v '^WATCHTOWER_HOST_USER=' "$INSTALL_DIR/agent.env" > "$INSTALL_DIR/agent.env.tmp" || true
+  echo "WATCHTOWER_HOST_USER=$DESKTOP_USER" >> "$INSTALL_DIR/agent.env.tmp"
+  mv "$INSTALL_DIR/agent.env.tmp" "$INSTALL_DIR/agent.env"
+  chmod 600 "$INSTALL_DIR/agent.env"
+fi
+
+if [ ! -x "$INSTALL_DIR/venv/bin/python" ]; then
+  python3 -m venv --system-site-packages "$INSTALL_DIR/venv"
+fi
+"$INSTALL_DIR/venv/bin/pip" install --quiet --upgrade psutil httpx || true
+{aw_block}
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload || true
+  systemctl enable --now csi-watchtower-agent.service || true
+fi
+echo "[CSI WatchTower] Installed & connected to {srv}!"
+exit 0
+""".encode("utf-8")
+
+    prerm = b"""#!/bin/sh
+set -e
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl disable --now csi-watchtower-agent.service 2>/dev/null || true
+fi
+exit 0
+"""
+
+    installed_kb = max(64, (len(agent_py_bytes) + 16384) // 1024)
+    control_file = (
+        "Package: csi-watchtower-agent\n"
+        f"Version: {version}\n"
+        "Section: admin\n"
+        "Priority: optional\n"
+        "Architecture: all\n"
+        "Depends: python3, python3-venv, python3-pip\n"
+        "Recommends: smartmontools\n"
+        f"Installed-Size: {installed_kb}\n"
+        "Maintainer: Cyber Space Infocom <support@cyberspaceinfocom.com>\n"
+        "Description: CSI WatchTower Upper-Layer Client Bridge Agent\n"
+        " Pre-configured 1-click endpoint agent for CSI WatchTower (MIT).\n"
+        " Streams hardware/SMART telemetry, installed apps, USB/File DLP,\n"
+        " native-agent tamper watch, and ActivityWatch staff activity.\n"
+    ).encode("utf-8")
+
+    data_tar = _make_tar_gz([
+        ("./opt/csi-watchtower-agent/watchtower_bridge.py", agent_py_bytes, 0o755),
+        ("./opt/csi-watchtower-agent/agent.env", agent_env, 0o600),
+        ("./etc/systemd/system/csi-watchtower-agent.service", systemd_unit, 0o644),
+    ])
+    control_tar = _make_tar_gz([
+        ("./control", control_file, 0o644),
+        ("./postinst", postinst, 0o755),
+        ("./prerm", prerm, 0o755),
+    ])
+
+    return (
+        b"!<arch>\n"
+        + _ar_entry("debian-binary", b"2.0\n")
+        + _ar_entry("control.tar.gz", control_tar)
+        + _ar_entry("data.tar.gz", data_tar)
+    )
+
+
+def build_windows_bat(server_url: str, agent_key: str, include_aw: bool = False) -> str:
+    """1-click double-clickable Windows .bat setup using bulletproof UTF-16LE EncodedCommand."""
+    srv = server_url.rstrip("/")
+    dl_url = f"{srv}/api/agent/download/watchtower_bridge.py?key={agent_key}"
+    aw_step = """
+Write-Host "[4/5] Installing ActivityWatch companion via winget..." -ForegroundColor Cyan
+try {
+    winget install --id ActivityWatch.ActivityWatch -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
+} catch {}
+""" if include_aw else ""
+
+    ps_script = f"""$ErrorActionPreference = "Stop"
+$InstallDir = "C:\\ProgramData\\CSI-WatchTower-Agent"
+$ServerUrl  = "{srv}"
+$AgentKey   = "{agent_key}"
+$DownloadUrl = "{dl_url}"
+
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+
+Write-Host "[1/5] Checking Python 3..." -ForegroundColor Cyan
+$Py = (Get-Command python -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+if (-not $Py) {{ $Py = (Get-Command py -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source) }}
+if (-not $Py) {{
+    Write-Host "Installing Python 3.12 automatically via winget..." -ForegroundColor Yellow
+    winget install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements
+    $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+    $Py = (Get-Command python -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+}}
+if (-not $Py) {{
+    Write-Host "ERROR: Python 3 not found. Please install Python 3 from https://www.python.org/downloads/ (check 'Add Python to PATH') and double-click this file again." -ForegroundColor Red
+    exit 1
+}}
+
+Write-Host "[2/5] Downloading watchtower_bridge.py from $ServerUrl ..." -ForegroundColor Cyan
+Invoke-WebRequest -Uri $DownloadUrl -OutFile "$InstallDir\\watchtower_bridge.py" -UseBasicParsing
+
+Write-Host "[3/5] Installing agent dependencies (psutil, httpx)..." -ForegroundColor Cyan
+& $Py -m pip install --quiet --upgrade psutil httpx
+{aw_step}
+Write-Host "[5/5] Registering auto-start Windows background service..." -ForegroundColor Cyan
+$Runner = @"
+`$env:WATCHTOWER_SERVER = "$ServerUrl"
+`$env:WATCHTOWER_AGENT_KEY = "$AgentKey"
+& "$Py" "$InstallDir\\watchtower_bridge.py" --interval 30
+"@
+Set-Content -Path "$InstallDir\\run_agent.ps1" -Value $Runner -Encoding UTF8
+
+$TaskName = "CSI-WatchTower-Agent"
+$Action   = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$InstallDir\\run_agent.ps1`""
+$T1 = New-ScheduledTaskTrigger -AtStartup
+$T2 = New-ScheduledTaskTrigger -AtLogOn
+$Set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger @($T1,$T2) -Settings $Set -User "SYSTEM" -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask -TaskName $TaskName
+
+Write-Host ""
+Write-Host "SUCCESS! CSI WatchTower Agent is installed & running!" -ForegroundColor Green
+Write-Host "Verify this PC live at: $ServerUrl (Tab 3: Endpoints)" -ForegroundColor Green
+"""
+    encoded = base64.b64encode(ps_script.encode("utf-16-le")).decode("ascii")
+    return (
+        "@echo off\r\n"
+        "title CSI WatchTower 1-Click Agent Setup\r\n"
+        "color 0B\r\n"
+        ":: Auto-elevate to Administrator (UAC)\r\n"
+        "net session >nul 2>&1\r\n"
+        "if %errorLevel% neq 0 (\r\n"
+        "    echo Requesting Administrator permission...\r\n"
+        '    powershell -NoProfile -Command "Start-Process -FilePath \'%~f0\' -Verb RunAs"\r\n'
+        "    exit /b\r\n"
+        ")\r\n"
+        "echo ============================================================\r\n"
+        "echo   CSI WatchTower - 1-Click Client Agent Installer\r\n"
+        f"echo   Server: {srv}\r\n"
+        "echo ============================================================\r\n"
+        "echo.\r\n"
+        f"powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {encoded}\r\n"
+        "echo.\r\n"
+        "pause\r\n"
+    )
+
+
+def build_macos_command(server_url: str, agent_key: str, include_aw: bool = False) -> str:
+    """1-click double-clickable macOS .command installer (Finder -> Terminal -> LaunchAgent)."""
+    srv = server_url.rstrip("/")
+    dl_url = f"{srv}/api/agent/download/watchtower_bridge.py?key={agent_key}"
+    aw_block = (
+        'if command -v brew >/dev/null 2>&1; then\n'
+        '  echo "[CSI WatchTower] Installing ActivityWatch companion via Homebrew..."\n'
+        '  brew install --cask activitywatch 2>/dev/null || true\n'
+        'fi\n'
+    ) if include_aw else ""
+
+    return f"""#!/usr/bin/env bash
+# CSI WatchTower — 1-Click macOS Client Agent Installer (Double-click in Finder)
+set -euo pipefail
+
+INSTALL_DIR="$HOME/.csi-watchtower-agent"
+PLIST="$HOME/Library/LaunchAgents/com.cyberspaceinfocom.watchtower.plist"
+SERVER_URL="{srv}"
+AGENT_KEY="{agent_key}"
+DOWNLOAD_URL="{dl_url}"
+
+echo "============================================================"
+echo "  CSI WatchTower — 1-Click macOS Client Agent Installer"
+echo "  Server: $SERVER_URL"
+echo "============================================================"
+
+mkdir -p "$INSTALL_DIR" "$HOME/Library/LaunchAgents"
+echo "[1/3] Downloading watchtower_bridge.py..."
+curl -fsSL "$DOWNLOAD_URL" -o "$INSTALL_DIR/watchtower_bridge.py"
+chmod +x "$INSTALL_DIR/watchtower_bridge.py"
+
+echo "[2/3] Setting up Python environment..."
+python3 -m venv "$INSTALL_DIR/venv"
+"$INSTALL_DIR/venv/bin/pip" install --quiet --upgrade psutil httpx
+{aw_block}
+echo "[3/3] Registering background LaunchAgent..."
+cat > "$PLIST" <<PLISTEOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.cyberspaceinfocom.watchtower</string>
+  <key>ProgramArguments</key><array>
+    <string>$INSTALL_DIR/venv/bin/python</string>
+    <string>$INSTALL_DIR/watchtower_bridge.py</string>
+    <string>--interval</string><string>30</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>WATCHTOWER_SERVER</key><string>$SERVER_URL</string>
+    <key>WATCHTOWER_AGENT_KEY</key><string>$AGENT_KEY</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$INSTALL_DIR/agent.log</string>
+  <key>StandardErrorPath</key><string>$INSTALL_DIR/agent.err.log</string>
+</dict></plist>
+PLISTEOF
+
+launchctl unload "$PLIST" 2>/dev/null || true
+launchctl load -w "$PLIST"
+echo ""
+echo "SUCCESS! CSI WatchTower Agent is installed & running!"
+echo "Verify live at: $SERVER_URL (Tab 3: Endpoints)"
+read -r -p "Press Enter to close..."
+"""

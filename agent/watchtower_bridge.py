@@ -45,8 +45,33 @@ try:
 except ImportError:
     psutil = None
 
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "1.2.0"
 DEFAULT_STATE_DIR = Path(os.getenv("WATCHTOWER_STATE_DIR", str(Path.home() / ".csi-watchtower-agent")))
+
+
+def _detect_active_user() -> str:
+    env_u = (os.getenv("WATCHTOWER_HOST_USER") or "").strip()
+    if env_u and env_u.lower() != "root":
+        return env_u
+    if psutil:
+        try:
+            for u in psutil.users():
+                nm = (u.name or "").strip()
+                if nm and nm.lower() not in ("root", "system", "local service", "network service"):
+                    return nm
+        except Exception:
+            pass
+    cur = getpass.getuser()
+    if cur and cur.lower() != "root":
+        return cur
+    if platform.system() == "Linux":
+        try:
+            for h in sorted(Path("/home").iterdir()):
+                if h.is_dir() and not h.name.startswith("."):
+                    return h.name
+        except Exception:
+            pass
+    return cur or "user"
 
 
 def _utc_now() -> str:
@@ -336,7 +361,7 @@ def collect_telemetry(endpoint_id: str, aw_url: str, prev_net: dict[str, float])
         "net_tx_kbps": net_tx_kbps,
         "temp_c": temp_c,
         "smart_health": get_smart_health(),
-        "current_user": os.getenv("WATCHTOWER_HOST_USER") or getpass.getuser(),
+        "current_user": _detect_active_user(),
         "uptime_sec": uptime_sec,
         "agent_version": AGENT_VERSION,
         "native_agents": detect_native_agents(aw_url),

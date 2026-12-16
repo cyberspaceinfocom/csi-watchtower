@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688.svg)](https://fastapi.tiangolo.com/)
-[![Release](https://img.shields.io/badge/Release-v1.1.0-22c55e.svg)](https://github.com/cyberspaceinfocom/csi-watchtower/releases)
+[![Release](https://img.shields.io/badge/Release-v1.2.0-22c55e.svg)](https://github.com/cyberspaceinfocom/csi-watchtower/releases)
 
 **100% Free & Open-Source (MIT) Unified Staff Activity Monitoring, Endpoint Hardware/App RMM, MeshCentral Remote Control, AdGuard Home DNS Policy, Office LAN Rogue Detection, USB/File DLP & Wazuh SIEM Command Center** — built by **Cyber Space Infocom**.
 
@@ -63,9 +63,16 @@ Open **http://\<your-server-ip\>:8092**, configure your stack connectors in **Ta
 
 ---
 
-## 1-Line Client Agent Rollout (Windows, Linux & macOS)
+## 1-Click Zero-Config Client Agent Installers (Windows, Linux & macOS)
 
-Once your CSI WatchTower server is running, copy the pre-filled 1-line installer from **Tab 6 (`Policies, Connectors & Rollout`)** — it automatically downloads `watchtower_bridge.py` from your server and installs a permanent OS background service:
+Open **CSI WatchTower → Tab 6 (`Policies, Connectors & Rollout`)** from any office PC and download a **pre-configured 1-click installer** (your Server URL & Agent Key are already baked inside — zero typing required!):
+
+- **🐧 Ubuntu / Debian Linux:** Download **`csi-watchtower-agent_1.2.0_all.deb`** → double-click in Software Center (or `sudo apt install ./csi-watchtower-agent*.deb`)!
+- **🪟 Windows 10 / 11:** Download **`CSI-WatchTower-Agent-Setup.bat`** → double-click (auto-prompts UAC Admin, auto-installs Python via `winget` if missing, registers permanent Scheduled Task & starts immediately)!
+- **🍎 macOS:** Download **`CSI-WatchTower-Agent-Setup.command`** → double-click in Finder (registers LaunchAgent & starts immediately)!
+- **➕ Optional ActivityWatch Companion:** Check **"Also auto-install ActivityWatch"** in Tab 6 to bundle ActivityWatch into the 1-click installer automatically.
+
+Prefer terminal 1-liners? Tab 6 also provides copy-paste commands:
 
 - **Linux (`systemd` service):**
   ```bash

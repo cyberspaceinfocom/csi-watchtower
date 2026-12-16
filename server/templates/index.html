@@ -917,7 +917,7 @@ tr:hover td { background: var(--bg-hover); }
   <section class="tab-panel" id="tab-settings">
     <div class="card">
       <div class="section-head">
-        <h2 class="section-title">🚀 1-Click Upper-Layer Client Bridge Agent Rollout (Auto-Service Installer)</h2>
+        <h2 class="section-title">🚀 1-Click Zero-Config Client Agent Installers (Pre-Configured for This Server)</h2>
         <div class="inline-controls">
           <span class="muted" style="font-size:12px;">Agent Key:</span>
           <code class="mono" id="agentKeyDisplay" style="background:var(--bg);padding:4px 8px;border-radius:6px;border:1px solid var(--border);">-</code>
@@ -926,21 +926,43 @@ tr:hover td { background: var(--bg-hover); }
         </div>
       </div>
       <p class="muted" style="margin-top:0;font-size:12.5px;">
-        Run the 1-line installer on any staff Windows, Linux, or macOS PC. It automatically downloads <code>watchtower_bridge.py</code> from this server, installs Python dependencies, and registers a permanent background service (systemd / Task Scheduler / LaunchAgent) that survives reboots.
+        <strong>No typing URL or Key!</strong> Download the pre-configured installer below on any office PC and <strong>double-click</strong> to install &amp; auto-connect to this server permanently (survives reboots).
       </p>
-      <div class="inline-controls" style="margin-bottom:8px;">
-        <button class="btn btn-sm btn-primary" id="btnScriptLinux" type="button">🐧 Linux (systemd)</button>
-        <button class="btn btn-sm" id="btnScriptWindows" type="button">🪟 Windows (PowerShell Admin)</button>
-        <button class="btn btn-sm" id="btnScriptMacos" type="button">🍎 macOS (LaunchAgent)</button>
-        <button class="btn btn-sm btn-success" id="btnCopyOneLiner" type="button">⚡ Copy 1-Line Command</button>
-        <button class="btn btn-sm" id="btnCopyScript" type="button">📋 Copy Full Script</button>
+      <div class="inline-controls" style="margin-bottom:12px;">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;font-weight:600;">
+          <input type="checkbox" id="chkIncludeAw" /> ➕ Also auto-install ActivityWatch companion (Staff Activity &amp; Window Tracking)
+        </label>
       </div>
-      <div class="form-row" style="margin-bottom:8px;">
-        <label for="oneLinerBox">⚡ 1-Line Install Command (Paste on Target Client PC)</label>
-        <input type="text" id="oneLinerBox" class="mono" readonly style="width:100%;" value="Loading..." />
+      <div class="grid-3" style="margin-bottom:14px;">
+        <div class="stack-card" style="padding:14px;">
+          <div class="stack-name">🐧 Ubuntu / Debian Linux (1-Click .deb)</div>
+          <div class="stack-meta">Double-click in Software Center or run <code>sudo apt install ./csi-watchtower-agent*.deb</code>. Pre-baked URL, key &amp; systemd service.</div>
+          <a class="btn btn-primary" id="btnDlLinuxDeb" href="/api/agent/installer/linux-deb" download style="margin-top:8px;justify-content:center;">⬇️ Download Linux .deb Installer</a>
+        </div>
+        <div class="stack-card" style="padding:14px;">
+          <div class="stack-name">🪟 Windows 10 / 11 (1-Click Setup .bat)</div>
+          <div class="stack-meta">Just double-click! Auto-prompts UAC Admin, installs Python if missing, registers background Scheduled Task &amp; starts immediately.</div>
+          <a class="btn btn-primary" id="btnDlWinBat" href="/api/agent/installer/windows" download style="margin-top:8px;justify-content:center;">⬇️ Download Windows 1-Click Setup</a>
+        </div>
+        <div class="stack-card" style="padding:14px;">
+          <div class="stack-name">🍎 macOS (1-Click .command)</div>
+          <div class="stack-meta">Double-click in Finder! Downloads bridge agent, sets up LaunchAgent &amp; connects automatically with zero terminal typing.</div>
+          <a class="btn btn-primary" id="btnDlMacCmd" href="/api/agent/installer/macos" download style="margin-top:8px;justify-content:center;">⬇️ Download macOS 1-Click Setup</a>
+        </div>
       </div>
       <details>
-        <summary style="cursor:pointer;font-size:12.5px;color:var(--accent);margin-bottom:6px;font-weight:600;">View Full Generated Installer Script</summary>
+        <summary style="cursor:pointer;font-size:12.5px;color:var(--accent);margin-bottom:8px;font-weight:600;">Advanced: Terminal 1-Line Install Commands &amp; Script Preview</summary>
+        <div class="inline-controls" style="margin-bottom:8px;">
+          <button class="btn btn-sm btn-primary" id="btnScriptLinux" type="button">🐧 Linux (systemd)</button>
+          <button class="btn btn-sm" id="btnScriptWindows" type="button">🪟 Windows (PowerShell Admin)</button>
+          <button class="btn btn-sm" id="btnScriptMacos" type="button">🍎 macOS (LaunchAgent)</button>
+          <button class="btn btn-sm btn-success" id="btnCopyOneLiner" type="button">⚡ Copy 1-Line Command</button>
+          <button class="btn btn-sm" id="btnCopyScript" type="button">📋 Copy Full Script</button>
+        </div>
+        <div class="form-row" style="margin-bottom:8px;">
+          <label for="oneLinerBox">⚡ 1-Line Terminal Install Command</label>
+          <input type="text" id="oneLinerBox" class="mono" readonly style="width:100%;" value="Loading..." />
+        </div>
         <pre class="code-box" id="onboardingScriptBox">Loading onboarding script...</pre>
       </details>
     </div>
@@ -1865,7 +1887,7 @@ tr:hover td { background: var(--bg-hover); }
 
     $("agentKeyDisplay").textContent = polData.agent_key || "-";
     state.agentKey = polData.agent_key || "";
-    $("btnDownloadAgentPy").href = `/api/agent/download/watchtower_bridge.py?key=${encodeURIComponent(state.agentKey)}`;
+    updateInstallerLinks();
     loadOnboardingScript(state.scriptOs);
 
     const defPol = (polData.policies || []).find(p => p.group_name === "default") || (polData.policies || [])[0];
@@ -1938,6 +1960,16 @@ tr:hover td { background: var(--bg-hover); }
       ? aud.map(a => `<tr><td class="mono">${esc(fmtLocalTime(a.ts))}</td><td>${esc(a.actor)}</td><td><span class="badge b-blue">${esc(a.action)}</span></td><td class="mono">${esc(a.target)}</td><td class="muted">${esc(a.details)}</td></tr>`).join("")
       : `<tr><td colspan="5" class="empty-state">No audit actions yet.</td></tr>`;
   }
+
+  function updateInstallerLinks() {
+    const k = encodeURIComponent(state.agentKey || "");
+    const aw = $("chkIncludeAw").checked ? "true" : "false";
+    $("btnDownloadAgentPy").href = `/api/agent/download/watchtower_bridge.py?key=${k}`;
+    $("btnDlLinuxDeb").href = `/api/agent/installer/linux-deb?include_aw=${aw}&key=${k}`;
+    $("btnDlWinBat").href = `/api/agent/installer/windows?include_aw=${aw}&key=${k}`;
+    $("btnDlMacCmd").href = `/api/agent/installer/macos?include_aw=${aw}&key=${k}`;
+  }
+  $("chkIncludeAw").addEventListener("change", updateInstallerLinks);
 
   async function loadOnboardingScript(osType) {
     state.scriptOs = osType;
