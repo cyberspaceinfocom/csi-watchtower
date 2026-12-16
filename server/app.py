@@ -1178,7 +1178,10 @@ async def api_get_screenshot_image(sid: str):
         row = conn.execute("SELECT file_path FROM screenshots WHERE id = ?", (sid,)).fetchone()
     if not row or not Path(row["file_path"]).exists():
         raise HTTPException(status_code=404, detail="Screenshot not found")
-    return FileResponse(row["file_path"])
+    fp = Path(row["file_path"])
+    ext = fp.suffix.lower()
+    mtype = "image/webp" if ext == ".webp" else ("image/png" if ext == ".png" else "image/jpeg")
+    return FileResponse(str(fp), media_type=mtype)
 
 
 @app.get("/api/network/overview", dependencies=[Depends(require_auth)])
@@ -1696,12 +1699,12 @@ if ! command -v glpi-agent >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1
 fi""")
         if include_aw or (bundle.get("activitywatch") or {}).get("enabled"):
             lin_extra.append("""
-if ! command -v aw-qt >/dev/null 2>&1 && ! [ -d /opt/activitywatch ]; then
-  echo "[CSI WatchTower] Installing ActivityWatch companion..."
-  AW_URL="$(curl -fsSL https://api.github.com/repos/ActivityWatch/activitywatch/releases/latest 2>/dev/null | grep -oE 'https://[^\"]+linux-x86_64\\.zip' | head -n 1 || true)"
-  if [ -n "$AW_URL" ]; then
-    mkdir -p /opt/activitywatch
-    curl -fsSL "$AW_URL" -o /tmp/aw.zip && python3 -m zipfile -e /tmp/aw.zip /opt/activitywatch && rm -f /tmp/aw.zip || true
+if ! command -v aw-qt >/dev/null 2>&1 && ! command -v activitywatch >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+  echo "[CSI WatchTower] Installing ActivityWatch (.deb)..."
+  AW_DEB="$(curl -fsSL https://api.github.com/repos/ActivityWatch/activitywatch/releases/latest 2>/dev/null | grep -oE 'https://[^\"]+linux-x86_64\\.deb' | head -n 1 || true)"
+  if [ -n "$AW_DEB" ]; then
+    curl -fsSL "$AW_DEB" -o /tmp/activitywatch.deb && (dpkg -i /tmp/activitywatch.deb || DEBIAN_FRONTEND=noninteractive apt-get install -y -f -qq) >/dev/null 2>&1 || true
+    rm -f /tmp/activitywatch.deb
   fi
 fi""")
         lin_extra_str = "\n".join(lin_extra)

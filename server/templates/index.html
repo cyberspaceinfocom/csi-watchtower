@@ -368,11 +368,11 @@ textarea { width: 100%; resize: vertical; font-family: var(--mono); font-size: 1
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 th, td {
   text-align: left;
-  padding: 9px 10px;
+  padding: 7px 7px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
@@ -388,14 +388,14 @@ tr:hover td { background: var(--bg-hover); }
 
 /* Progress Bars */
 .bar-wrap {
-  width: 84px;
+  width: 54px;
   height: 7px;
   background: var(--bg);
   border-radius: 99px;
   overflow: hidden;
   display: inline-block;
   vertical-align: middle;
-  margin-right: 6px;
+  margin-right: 5px;
 }
 .bar-fill { height: 100%; border-radius: 99px; }
 
@@ -541,10 +541,10 @@ tr:hover td { background: var(--bg-hover); }
 }
 .ss-card img {
   width: 100%;
-  height: 150px;
-  object-fit: cover;
+  height: 155px;
+  object-fit: contain;
   display: block;
-  background: #000;
+  background: #050814;
 }
 .ss-meta { padding: 8px 10px; font-size: 12px; }
 
@@ -1568,10 +1568,10 @@ tr:hover td { background: var(--bg-hover); }
           <div class="muted" style="font-size:12px;white-space:nowrap;">👤 ${esc(e.current_user || "-")}</div>
           <div class="mono muted" style="font-size:11px;">group: ${esc(e.policy_group)}</div>
         </td>
-        <td style="min-width:170px;">
-          <div style="font-size:12px;">CPU ${miniBar(e.cpu_pct)}</div>
-          <div style="font-size:12px;">RAM ${miniBar(e.ram_pct)}</div>
-          <div style="font-size:12px;">DSK ${miniBar(e.disk_pct, 80, 92)}</div>
+        <td style="min-width:130px;">
+          <div style="font-size:11.5px;white-space:nowrap;">CPU ${miniBar(e.cpu_pct)}</div>
+          <div style="font-size:11.5px;white-space:nowrap;">RAM ${miniBar(e.ram_pct)}</div>
+          <div style="font-size:11.5px;white-space:nowrap;">DSK ${miniBar(e.disk_pct, 80, 92)}</div>
         </td>
         <td>
           <span class="badge ${smartCls}">SMART: ${esc(e.smart_health || "UNKNOWN")}</span>
@@ -1581,7 +1581,7 @@ tr:hover td { background: var(--bg-hover); }
         <td><strong>${e.installed_apps_count ?? 0}</strong></td>
         <td class="mono">${esc(fmtLocalTime(e.last_seen_at))}</td>
         <td>
-          <div class="inline-controls">
+          <div style="display:flex;flex-direction:column;gap:5px;align-items:flex-start;">
             ${meshBtn}
             <button class="btn btn-sm" type="button" data-inspect-ep="${esc(e.id)}">🔍 360°</button>
           </div>
