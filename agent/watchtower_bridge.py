@@ -45,7 +45,7 @@ try:
 except ImportError:
     psutil = None
 
-AGENT_VERSION = "1.2.0"
+AGENT_VERSION = "1.2.1"
 DEFAULT_STATE_DIR = Path(os.getenv("WATCHTOWER_STATE_DIR", str(Path.home() / ".csi-watchtower-agent")))
 
 
@@ -445,7 +445,7 @@ def collect_installed_apps() -> list[dict[str, str]]:
             for p in sorted(apps_dir.glob("*.app")):
                 apps.append({"app_name": p.stem[:120], "version": "", "publisher": "macOS"})
 
-    return apps[:1200]
+    return apps[:3000]
 
 
 # ---------- ActivityWatch Bridge + OS Fallback ----------
@@ -538,13 +538,20 @@ def collect_activity_from_aw(aw_url: str, cursors: dict[str, str], username: str
     return events_out, new_cursors
 
 
-def probe_active_window_fallback() -> tuple[str, str]:
+def probe_active_window_fallback(desktop_user: str = "") -> tuple[str, str]:
     sys_name = platform.system()
-    if sys_name == "Linux" and os.getenv("DISPLAY") and shutil.which("xdotool"):
+    if sys_name == "Linux" and shutil.which("xdotool"):
+        env = dict(os.environ)
+        if not env.get("DISPLAY"):
+            env["DISPLAY"] = ":0"
+            if desktop_user and desktop_user != "root":
+                xauth = Path(f"/home/{desktop_user}/.Xauthority")
+                if xauth.exists():
+                    env["XAUTHORITY"] = str(xauth)
         try:
-            wid = subprocess.check_output(["xdotool", "getactivewindow"], text=True, stderr=subprocess.DEVNULL, timeout=2).strip()
-            title = subprocess.check_output(["xdotool", "getwindowname", wid], text=True, stderr=subprocess.DEVNULL, timeout=2).strip()
-            pid = subprocess.check_output(["xdotool", "getwindowpid", wid], text=True, stderr=subprocess.DEVNULL, timeout=2).strip()
+            wid = subprocess.check_output(["xdotool", "getactivewindow"], text=True, stderr=subprocess.DEVNULL, env=env, timeout=2).strip()
+            title = subprocess.check_output(["xdotool", "getwindowname", wid], text=True, stderr=subprocess.DEVNULL, env=env, timeout=2).strip()
+            pid = subprocess.check_output(["xdotool", "getwindowpid", wid], text=True, stderr=subprocess.DEVNULL, env=env, timeout=2).strip()
             app = Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").strip() if pid.isdigit() else "desktop"
             return app, title
         except Exception:
@@ -721,7 +728,9 @@ def main() -> None:
                     {"endpoint_id": endpoint_id, "hostname": tel["hostname"], "events": aw_events},
                 )
             else:
-                fb_app, fb_title = probe_active_window_fallback()
+                fb_app, fb_title = probe_active_window_fallback(tel["current_user"])
+                if not fb_app and tel["current_user"] and tel["current_user"] != "root":
+                    fb_app, fb_title = "desktop-session", f"Active workstation ({tel['os']})"
                 if fb_app:
                     active_app, active_title = fb_app, fb_title
                     post_or_buffer(
@@ -736,7 +745,7 @@ def main() -> None:
                                 "domain": _extract_domain(fb_title),
                                 "started_at": _utc_now(),
                                 "duration_sec": max(1, args.interval),
-                                "source": "os_window",
+                                "source": "os_window" if fb_app != "desktop-session" else "session_heartbeat",
                             }],
                         },
                     )

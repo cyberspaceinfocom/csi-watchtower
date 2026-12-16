@@ -31,6 +31,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Str
 from pydantic import BaseModel, Field
 
 from connectors import (
+    _is_office_lan_ip,
     activitywatch_status,
     adguard_summary,
     adguard_toggle_policy,
@@ -47,7 +48,7 @@ from installer_builder import (
 )
 
 APP_TITLE = "CSI WatchTower"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.1"
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_PATH = BASE_DIR / "templates" / "index.html"
@@ -746,6 +747,19 @@ async def agent_heartbeat(req: HeartbeatRequest) -> dict[str, Any]:
             "INSERT INTO telemetry_samples (endpoint_id, ts, cpu_pct, ram_pct, disk_pct, net_rx_kbps, net_tx_kbps, temp_c) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (req.endpoint_id, now, req.cpu_pct, req.ram_pct, req.disk_pct, req.net_rx_kbps, req.net_tx_kbps, req.temp_c),
         )
+        # Auto-trust managed WatchTower endpoints in LAN Devices table
+        if req.mac and _is_office_lan_ip(req.ip):
+            conn.execute(
+                """
+                INSERT INTO lan_devices (mac, ip, hostname, vendor, trusted, notes, source, online, first_seen_at, last_seen_at)
+                VALUES (?, ?, ?, 'Managed Endpoint', 1, 'WatchTower Managed PC', 'watchtower_agent', 1, ?, ?)
+                ON CONFLICT(mac) DO UPDATE SET
+                    ip=excluded.ip, hostname=excluded.hostname, trusted=1,
+                    notes=CASE WHEN lan_devices.notes='' THEN 'WatchTower Managed PC' ELSE lan_devices.notes END,
+                    online=1, last_seen_at=excluded.last_seen_at
+                """,
+                (req.mac.lower(), req.ip, req.hostname, now, now),
+            )
         pol_row = conn.execute("SELECT * FROM policies WHERE group_name = ?", (policy_group,)).fetchone()
         if not pol_row:
             pol_row = conn.execute("SELECT * FROM policies WHERE group_name = 'default'").fetchone()
@@ -799,7 +813,7 @@ async def agent_apps(req: InstalledAppsRequest) -> dict[str, Any]:
         existing_active = {r["app_name"] for r in existing_rows if not r["removed_at"]}
         had_baseline = len(existing_rows) > 0
         incoming_names = set()
-        for a in req.apps[:1500]:
+        for a in req.apps[:3000]:
             nm = a.app_name.strip()[:160]
             if not nm:
                 continue
@@ -922,19 +936,23 @@ async def api_overview() -> dict[str, Any]:
     now = _utc_now()
     if nax_res.get("devices"):
         with _db() as conn:
+            for row in conn.execute("SELECT mac, ip FROM lan_devices").fetchall():
+                if row["ip"] and not _is_office_lan_ip(row["ip"]):
+                    conn.execute("DELETE FROM lan_devices WHERE mac = ?", (row["mac"],))
             for d in nax_res["devices"]:
                 if not d.get("mac"):
                     continue
+                auto_trust = 1 if str(d.get("name") or "").lower() in ("_gateway", "gateway") or str(d.get("ip") or "").endswith(".1") else 0
                 conn.execute(
                     """
                     INSERT INTO lan_devices (mac, ip, hostname, vendor, trusted, source, online, first_seen_at, last_seen_at)
-                    VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(mac) DO UPDATE SET
                         ip=excluded.ip, hostname=CASE WHEN lan_devices.hostname='' OR lan_devices.hostname=lan_devices.ip THEN excluded.hostname ELSE lan_devices.hostname END,
                         vendor=CASE WHEN excluded.vendor!='' THEN excluded.vendor ELSE lan_devices.vendor END,
                         online=excluded.online, last_seen_at=excluded.last_seen_at
                     """,
-                    (d["mac"], d["ip"], d["name"], d.get("vendor", ""), d.get("source", "arp"), 1 if d.get("online") else 0, now, now),
+                    (d["mac"], d["ip"], d["name"], d.get("vendor", ""), auto_trust, d.get("source", "arp"), 1 if d.get("online") else 0, now, now),
                 )
             lan_total = conn.execute("SELECT COUNT(*) FROM lan_devices").fetchone()[0]
             lan_rogue = conn.execute("SELECT COUNT(*) FROM lan_devices WHERE trusted = 0 AND online = 1").fetchone()[0]
@@ -1168,18 +1186,23 @@ async def api_network_overview() -> dict[str, Any]:
     )
     now = _utc_now()
     with _db() as conn:
+        # Remove non-office Docker bridge / WAN rows from lan_devices
+        for row in conn.execute("SELECT mac, ip FROM lan_devices").fetchall():
+            if row["ip"] and not _is_office_lan_ip(row["ip"]):
+                conn.execute("DELETE FROM lan_devices WHERE mac = ?", (row["mac"],))
         for d in nax_res.get("devices") or []:
             if not d.get("mac"):
                 continue
+            auto_trust = 1 if str(d.get("name") or "").lower() in ("_gateway", "gateway") or str(d.get("ip") or "").endswith(".1") else 0
             conn.execute(
                 """
                 INSERT INTO lan_devices (mac, ip, hostname, vendor, trusted, source, online, first_seen_at, last_seen_at)
-                VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(mac) DO UPDATE SET
                     ip=excluded.ip, online=excluded.online, last_seen_at=excluded.last_seen_at,
                     vendor=CASE WHEN excluded.vendor!='' THEN excluded.vendor ELSE lan_devices.vendor END
                 """,
-                (d["mac"], d["ip"], d["name"], d.get("vendor", ""), d.get("source", "arp"), 1 if d.get("online") else 0, now, now),
+                (d["mac"], d["ip"], d["name"], d.get("vendor", ""), auto_trust, d.get("source", "arp"), 1 if d.get("online") else 0, now, now),
             )
         devs = [dict(r) for r in conn.execute("SELECT * FROM lan_devices ORDER BY trusted ASC, online DESC, last_seen_at DESC").fetchall()]
     return {
@@ -1205,7 +1228,8 @@ async def api_adguard_policy(req: AdGuardPolicyRequest) -> dict[str, Any]:
     conns = _get_connectors()
     try:
         res = await adguard_toggle_policy(conns["adguard"], req.action, req.enabled, req.services)
-        _log_audit(AUTH_USER, f"adguard_{req.action}", str(req.services or req.enabled))
+        detail = f"services={','.join(req.services)}" if req.action == "blocked_services" else f"enabled={req.enabled}"
+        _log_audit(AUTH_USER, f"adguard_{req.action}", "adguard_home", detail)
         return res
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -1327,7 +1351,8 @@ async def api_save_connector(req: ConnectorUpdateRequest) -> dict[str, Any]:
             continue
         merged[k] = v
     _save_connector(req.name, merged)
-    _log_audit(AUTH_USER, "save_connector", req.name)
+    safe_keys = [f"{k}={v}" for k, v in req.config.items() if k not in SECRET_CFG_KEYS and str(v or "").strip()]
+    _log_audit(AUTH_USER, "save_connector", req.name, ", ".join(safe_keys)[:240] or "Updated connector settings")
     return {"status": "ok", "name": req.name}
 
 
@@ -1400,7 +1425,7 @@ async def api_download_one_click_installer(
 
 
 @app.get("/api/onboarding/script")
-async def api_onboarding_script(request: Request, os_type: str = "linux", key: str = "") -> PlainTextResponse:
+async def api_onboarding_script(request: Request, os_type: str = "linux", key: str = "", include_aw: bool = False) -> PlainTextResponse:
     expected = _get_agent_key()
     if AUTH_PASSWORD and not _is_authenticated(request):
         if not key or not hmac.compare_digest(key.strip(), expected):

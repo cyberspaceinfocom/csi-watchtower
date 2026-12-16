@@ -8,6 +8,7 @@ Supports: Wazuh, MeshCentral, NetAlertX, AdGuard Home, ActivityWatch,
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import os
 import re
@@ -17,6 +18,24 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+
+
+def _is_office_lan_ip(ip_str: str) -> bool:
+    """Keep real office LAN IPs and exclude internal Docker bridges (172.16-31.x, 192.168.32-63.x) & loopback."""
+    try:
+        ip = ipaddress.ip_address((ip_str or "").strip())
+        if ip.version != 4 or ip.is_loopback or ip.is_multicast or ip.is_link_local:
+            return False
+        if not ip.is_private:
+            return False
+        # Exclude common Docker bridge subnets (172.16.0.0/12 and 192.168.32.0/19)
+        if ip in ipaddress.ip_network("172.16.0.0/12"):
+            return False
+        if ip in ipaddress.ip_network("192.168.32.0/19"):
+            return False
+        return True
+    except Exception:
+        return False
 
 
 def _b64_basic(user: str, password: str) -> str:
@@ -271,7 +290,7 @@ def _read_local_arp_devices() -> list[dict[str, Any]]:
             parts = line.split()
             if len(parts) >= 5 and "lladdr" in parts:
                 ip = parts[0]
-                if ":" in ip:
+                if ":" in ip or not _is_office_lan_ip(ip):
                     continue
                 mac = parts[parts.index("lladdr") + 1].lower()
                 if mac in seen or mac == "00:00:00:00:00:00":
@@ -307,10 +326,13 @@ async def netalertx_devices(cfg: dict[str, Any]) -> dict[str, Any]:
                         if devs:
                             out = []
                             for d in devs:
+                                dev_ip = str(d.get("devLastIP", ""))
+                                if dev_ip and not _is_office_lan_ip(dev_ip):
+                                    continue
                                 out.append({
                                     "mac": str(d.get("devMac", "")).lower(),
-                                    "ip": str(d.get("devLastIP", "")),
-                                    "name": str(d.get("devName") or d.get("devLastIP") or "Unknown"),
+                                    "ip": dev_ip,
+                                    "name": str(d.get("devName") or dev_ip or "Unknown"),
                                     "vendor": str(d.get("devVendor") or ""),
                                     "online": bool(d.get("devPresentLastScan")),
                                     "is_new": bool(d.get("devIsNew")),

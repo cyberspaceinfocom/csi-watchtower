@@ -129,8 +129,8 @@ a:hover { text-decoration: underline; }
   border: none;
   border-bottom: 2px solid transparent;
   color: var(--text-muted);
-  padding: 12px 14px;
-  font-size: 13.5px;
+  padding: 10px 11px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -176,6 +176,9 @@ a:hover { text-decoration: underline; }
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 12px;
   margin-bottom: 18px;
+}
+@media (min-width: 1080px) {
+  .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 .kpi-card {
   background: var(--bg-card);
@@ -229,6 +232,9 @@ a:hover { text-decoration: underline; }
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
   gap: 10px;
+}
+@media (min-width: 1080px) {
+  .stack-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .stack-card {
   background: var(--bg-elev);
@@ -598,11 +604,11 @@ tr:hover td { background: var(--bg-hover); }
 
 <nav class="nav-tabs" role="tablist">
   <button class="nav-tab active" data-tab="overview" type="button">📊 Command Center</button>
-  <button class="nav-tab" data-tab="activity" type="button">👥 Staff Activity &amp; Attendance</button>
-  <button class="nav-tab" data-tab="endpoints" type="button">💻 Endpoints, Hardware &amp; Remote</button>
-  <button class="nav-tab" data-tab="network" type="button">🌐 Office Network &amp; AdGuard DNS</button>
-  <button class="nav-tab" data-tab="security" type="button">🛡️ Wazuh SIEM &amp; USB/File DLP</button>
-  <button class="nav-tab" data-tab="settings" type="button">⚙️ Policies, Connectors &amp; Rollout</button>
+  <button class="nav-tab" data-tab="activity" type="button">👥 Staff Activity</button>
+  <button class="nav-tab" data-tab="endpoints" type="button">💻 Endpoints &amp; Remote</button>
+  <button class="nav-tab" data-tab="network" type="button">🌐 Network &amp; AdGuard</button>
+  <button class="nav-tab" data-tab="security" type="button">🛡️ Wazuh &amp; DLP</button>
+  <button class="nav-tab" data-tab="settings" type="button">⚙️ Policies &amp; Rollout</button>
 </nav>
 
 <main class="container">
@@ -937,17 +943,17 @@ tr:hover td { background: var(--bg-hover); }
         <div class="stack-card" style="padding:14px;">
           <div class="stack-name">🐧 Ubuntu / Debian Linux (1-Click .deb)</div>
           <div class="stack-meta">Double-click in Software Center or run <code>sudo apt install ./csi-watchtower-agent*.deb</code>. Pre-baked URL, key &amp; systemd service.</div>
-          <a class="btn btn-primary" id="btnDlLinuxDeb" href="/api/agent/installer/linux-deb" download style="margin-top:8px;justify-content:center;">⬇️ Download Linux .deb Installer</a>
+          <a class="btn btn-primary" id="btnDlLinuxDeb" href="/api/agent/installer/linux-deb" download style="margin-top:auto;padding-top:7px;justify-content:center;">⬇️ Download Linux .deb Installer</a>
         </div>
         <div class="stack-card" style="padding:14px;">
           <div class="stack-name">🪟 Windows 10 / 11 (1-Click Setup .bat)</div>
           <div class="stack-meta">Just double-click! Auto-prompts UAC Admin, installs Python if missing, registers background Scheduled Task &amp; starts immediately.</div>
-          <a class="btn btn-primary" id="btnDlWinBat" href="/api/agent/installer/windows" download style="margin-top:8px;justify-content:center;">⬇️ Download Windows 1-Click Setup</a>
+          <a class="btn btn-primary" id="btnDlWinBat" href="/api/agent/installer/windows" download style="margin-top:auto;padding-top:7px;justify-content:center;">⬇️ Download Windows 1-Click Setup</a>
         </div>
         <div class="stack-card" style="padding:14px;">
           <div class="stack-name">🍎 macOS (1-Click .command)</div>
           <div class="stack-meta">Double-click in Finder! Downloads bridge agent, sets up LaunchAgent &amp; connects automatically with zero terminal typing.</div>
-          <a class="btn btn-primary" id="btnDlMacCmd" href="/api/agent/installer/macos" download style="margin-top:8px;justify-content:center;">⬇️ Download macOS 1-Click Setup</a>
+          <a class="btn btn-primary" id="btnDlMacCmd" href="/api/agent/installer/macos" download style="margin-top:auto;padding-top:7px;justify-content:center;">⬇️ Download macOS 1-Click Setup</a>
         </div>
       </div>
       <details>
@@ -1205,6 +1211,18 @@ tr:hover td { background: var(--bg-hover); }
 
   function $(id) { return document.getElementById(id); }
 
+  function resolveOpenUrl(u) {
+    if (!u) return "";
+    try {
+      const parsed = new URL(u);
+      if ((parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") && window.location.hostname && window.location.hostname !== "127.0.0.1" && window.location.hostname !== "localhost") {
+        parsed.hostname = window.location.hostname;
+        return parsed.toString().replace(/\/$/, "");
+      }
+      return u;
+    } catch { return u; }
+  }
+
   function esc(v) {
     return String(v ?? "")
       .replace(/&/g, "&amp;")
@@ -1370,7 +1388,7 @@ tr:hover td { background: var(--bg-hover); }
       const badge = c.online
         ? `<span class="badge b-green"><span class="dot dot-green"></span> Online</span>`
         : (c.configured ? `<span class="badge b-amber">Check Config</span>` : `<span class="badge b-muted">Not Set</span>`);
-      const u = m.url(c);
+      const u = resolveOpenUrl(m.url(c));
       const linkHtml = u ? `<a href="${esc(u)}" target="_blank" rel="noopener">Open ↗</a>` : `<span class="muted">Internal API</span>`;
       return `<div class="stack-card">
         <div class="stack-top"><span class="stack-name">${m.icon} ${esc(m.title)}</span>${badge}</div>
@@ -1459,9 +1477,23 @@ tr:hover td { background: var(--bg-hover); }
   }
 
   $("btnLoadActivity").addEventListener("click", loadActivity);
-  $("btnExportCsv").addEventListener("click", () => {
+  $("btnExportCsv").addEventListener("click", async () => {
     const day = $("actDateInput").value;
-    window.location.href = `/api/activity/export.csv${day ? `?day=${encodeURIComponent(day)}` : ""}`;
+    const url = `/api/activity/export.csv${day ? `?day=${encodeURIComponent(day)}` : ""}`;
+    try {
+      const res = await fetch(url, { credentials: "same-origin" });
+      if (!res.ok) throw new Error(`Export failed (HTTP ${res.status})`);
+      const blob = await res.blob();
+      const dlUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = dlUrl;
+      a.download = `csi-watchtower-attendance-${day || "today"}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 2000);
+      toast("Attendance CSV downloaded");
+    } catch (err) { toast(err.message, true); }
   });
   $("btnOpenScreenshots").addEventListener("click", async () => {
     $("ssModal").classList.add("open");
@@ -1528,7 +1560,8 @@ tr:hover td { background: var(--bg-hover); }
         </td>
         <td>
           <div>${esc(e.os || "-")}</div>
-          <div class="muted" style="font-size:12px;">👤 ${esc(e.current_user || "-")} · <span class="mono">${esc(e.policy_group)}</span></div>
+          <div class="muted" style="font-size:12px;white-space:nowrap;">👤 ${esc(e.current_user || "-")}</div>
+          <div class="mono muted" style="font-size:11px;">group: ${esc(e.policy_group)}</div>
         </td>
         <td style="min-width:170px;">
           <div style="font-size:12px;">CPU ${miniBar(e.cpu_pct)}</div>
@@ -1580,7 +1613,7 @@ tr:hover td { background: var(--bg-hover); }
             <div class="form-row"><label>Policy Group</label><input type="text" id="mEpPolicy" value="${esc(ep.policy_group || "default")}" /></div>
             <div class="form-row"><label>MeshCentral Node ID</label><input type="text" id="mEpMesh" value="${esc(ep.mesh_node_id || "")}" placeholder="node//..." /></div>
             <div class="form-row"><label>RustDesk ID (Optional)</label><input type="text" id="mEpRust" value="${esc(ep.rustdesk_id || "")}" /></div>
-            <div class="form-row"><label>Wazuh Agent ID</label><input type="text" id="mEpWazuh" value="${esc(ep.wazuh_agent_id || "")}" placeholder="001" /></div>
+            <div class="form-row"><label>Wazuh Agent ID</label><input type="text" id="mEpWazuh" value="${esc(ep.wazuh_agent_id || "")}" placeholder="e.g. 002 (optional)" /></div>
           </div>
           <button class="btn btn-primary btn-sm" id="btnSaveEpMeta" type="button">💾 Save Bindings</button>
         </div>
@@ -1693,7 +1726,7 @@ tr:hover td { background: var(--bg-hover); }
   function renderServiceChips() {
     $("agServiceChips").innerHTML = SERVICE_CATALOG.map(s => {
       const blk = state.selectedBlockedServices.has(s.id);
-      return `<button type="button" class="svc-chip ${blk ? "blocked" : ""}" data-svc-id="${esc(s.id)}">${blk ? "🚫 " : "✓ "}${esc(s.label)}</button>`;
+      return `<button type="button" class="svc-chip ${blk ? "blocked" : ""}" data-svc-id="${esc(s.id)}">${blk ? "🚫 Blocked: " : "Allowed: "}${esc(s.label)}</button>`;
     }).join("");
     $("agServiceChips").querySelectorAll("[data-svc-id]").forEach(btn => {
       btn.addEventListener("click", () => {
@@ -1866,7 +1899,9 @@ tr:hover td { background: var(--bg-hover); }
         method: "POST",
         body: JSON.stringify({ context_type: contextType, text }),
       });
-      const formattedAi = esc(r.response).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+      const formattedAi = esc(r.response)
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/`([^`]+)`/g, "<code style='background:var(--bg-elev);padding:1px 5px;border-radius:4px;font-family:var(--mono);font-size:12.5px;'>$1</code>");
       $("aiModalBody").innerHTML = `
         <div class="muted" style="font-size:12px;margin-bottom:10px;"><strong>Model:</strong> ${esc(r.model)} · <strong>Event:</strong> ${esc(text)}</div>
         <div class="code-box" style="font-family:inherit;font-size:13.5px;line-height:1.6;max-height:55vh;">${formattedAi}</div>
@@ -1929,8 +1964,11 @@ tr:hover td { background: var(--bg-hover); }
         if (f.type === "checkbox") {
           return `<div class="form-row"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="${fid}" ${cfg[f.k] ? "checked" : ""} /> ${esc(f.label)}</label></div>`;
         }
-        const val = cfg[f.k] ?? "";
-        return `<div class="form-row"><label for="${fid}">${esc(f.label)}</label><input type="${f.type || "text"}" id="${fid}" value="${esc(val)}" placeholder="${esc(f.ph || "")}" autocomplete="off" /></div>`;
+        const rawVal = cfg[f.k] ?? "";
+        const isMasked = f.type === "password" && rawVal === "••••••••";
+        const val = isMasked ? "" : rawVal;
+        const ph = isMasked ? "Saved (leave blank to keep)" : (f.ph || "");
+        return `<div class="form-row"><label for="${fid}">${esc(f.label)}</label><input type="${f.type || "text"}" id="${fid}" value="${esc(val)}" placeholder="${esc(ph)}" autocomplete="off" /></div>`;
       }).join("");
       return `<div class="stack-card" style="padding:14px;">
         <div class="stack-name" style="margin-bottom:8px;">${esc(sp.title)}</div>
@@ -1969,7 +2007,10 @@ tr:hover td { background: var(--bg-hover); }
     $("btnDlWinBat").href = `/api/agent/installer/windows?include_aw=${aw}&key=${k}`;
     $("btnDlMacCmd").href = `/api/agent/installer/macos?include_aw=${aw}&key=${k}`;
   }
-  $("chkIncludeAw").addEventListener("change", updateInstallerLinks);
+  $("chkIncludeAw").addEventListener("change", () => {
+    updateInstallerLinks();
+    loadOnboardingScript(state.scriptOs);
+  });
 
   async function loadOnboardingScript(osType) {
     state.scriptOs = osType;
@@ -1978,7 +2019,8 @@ tr:hover td { background: var(--bg-hover); }
     $("btnScriptMacos").classList.toggle("btn-primary", osType === "macos");
     const origin = window.location.origin;
     const keyQ = state.agentKey ? `&key=${encodeURIComponent(state.agentKey)}` : "";
-    const scriptUrl = `${origin}/api/onboarding/script?os_type=${encodeURIComponent(osType)}${keyQ}`;
+    const awQ = $("chkIncludeAw").checked ? "&include_aw=true" : "";
+    const scriptUrl = `${origin}/api/onboarding/script?os_type=${encodeURIComponent(osType)}${awQ}${keyQ}`;
     if (osType === "windows") {
       $("oneLinerBox").value = `irm "${scriptUrl}" | iex`;
     } else if (osType === "macos") {
@@ -1987,7 +2029,7 @@ tr:hover td { background: var(--bg-hover); }
       $("oneLinerBox").value = `curl -fsSL "${scriptUrl}" | sudo bash`;
     }
     try {
-      const txt = await api(`/api/onboarding/script?os_type=${encodeURIComponent(osType)}`);
+      const txt = await api(`/api/onboarding/script?os_type=${encodeURIComponent(osType)}${awQ}`);
       $("onboardingScriptBox").textContent = txt;
     } catch (err) {
       $("onboardingScriptBox").textContent = `Error: ${err.message}`;
