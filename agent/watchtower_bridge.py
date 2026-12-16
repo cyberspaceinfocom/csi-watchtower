@@ -120,12 +120,13 @@ def get_endpoint_id(state_dir: Path) -> str:
     if st.get("endpoint_id"):
         return str(st["endpoint_id"])
     raw_seed = f"{socket.gethostname()}:{uuid.getnode()}:{platform.system()}"
-    mid_path = Path("/etc/machine-id")
-    if mid_path.exists():
-        try:
-            raw_seed += ":" + mid_path.read_text(encoding="utf-8").strip()
-        except Exception:
-            pass
+    for mid_path in (Path("/host/etc/machine-id"), Path("/etc/machine-id")):
+        if mid_path.exists():
+            try:
+                raw_seed += ":" + mid_path.read_text(encoding="utf-8").strip()
+                break
+            except Exception:
+                pass
     eid = "ep_" + hashlib.sha256(raw_seed.encode("utf-8")).hexdigest()[:12]
     st["endpoint_id"] = eid
     _save_json(st_file, st)
@@ -335,7 +336,7 @@ def collect_telemetry(endpoint_id: str, aw_url: str, prev_net: dict[str, float])
         "net_tx_kbps": net_tx_kbps,
         "temp_c": temp_c,
         "smart_health": get_smart_health(),
-        "current_user": getpass.getuser(),
+        "current_user": os.getenv("WATCHTOWER_HOST_USER") or getpass.getuser(),
         "uptime_sec": uptime_sec,
         "agent_version": AGENT_VERSION,
         "native_agents": detect_native_agents(aw_url),
@@ -355,10 +356,10 @@ def collect_installed_apps() -> list[dict[str, str]]:
     if sys_name == "Linux":
         if shutil.which("dpkg-query"):
             try:
-                r = subprocess.run(
-                    ["dpkg-query", "-W", "-f=${Package}\t${Version}\t${Maintainer}\n"],
-                    capture_output=True, text=True, timeout=15,
-                )
+                cmd = ["dpkg-query", "-W", "-f=${Package}\t${Version}\t${Maintainer}\n"]
+                if Path("/host/var/lib/dpkg/status").exists():
+                    cmd.insert(1, "--admindir=/host/var/lib/dpkg")
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
                 for ln in r.stdout.splitlines():
                     parts = ln.split("\t")
                     if len(parts) >= 2 and parts[0] not in seen:
