@@ -48,7 +48,7 @@ from installer_builder import (
 )
 
 APP_TITLE = "CSI WatchTower"
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.0.1"
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_PATH = BASE_DIR / "templates" / "index.html"
@@ -1532,7 +1532,8 @@ Write-Host "[CSI WatchTower] Installing MeshCentral Agent -> {mu} ..." -Foregrou
 try {{
     if (-not (Get-Service "Mesh Agent" -ErrorAction SilentlyContinue)) {{
         $MeshExe = "$env:TEMP\\meshagent64.exe"
-        Invoke-WebRequest -Uri "{mu}/meshagents?id=4&meshid={mg}&installflags=0" -OutFile $MeshExe -UseBasicParsing
+        $MeshUrl = '{mu}/meshagents?id=4&meshid={mg}&installflags=0'
+        Invoke-WebRequest -Uri $MeshUrl -OutFile $MeshExe -UseBasicParsing
         Start-Process -FilePath $MeshExe -Wait -ArgumentList "-fullinstall"
         Remove-Item $MeshExe -Force -ErrorAction SilentlyContinue
     }}
@@ -1671,9 +1672,9 @@ fi""")
             mu, mg = mesh["public_url"].rstrip("/"), mesh["mesh_group_id"]
             lin_extra.append(f"""
 if ! [ -f /usr/local/mesh_services/meshagent/meshagent ]; then
-  echo "[CSI WatchTower] Installing MeshCentral Agent -> {mu} ..."
+  echo '[CSI WatchTower] Installing MeshCentral Agent -> {mu} ...'
   mkdir -p /tmp/csi-mesh && cd /tmp/csi-mesh
-  curl -fsSLk "{mu}/meshagents?script=1" -o meshinstall.sh 2>/dev/null && chmod +x meshinstall.sh && ./meshinstall.sh "{mu}" "{mg}" >/dev/null 2>&1 || true
+  curl -fsSLk '{mu}/meshagents?script=1' -o meshinstall.sh 2>/dev/null && chmod +x meshinstall.sh && ./meshinstall.sh '{mu}' '{mg}' >/dev/null 2>&1 || true
   cd / && rm -rf /tmp/csi-mesh
 fi""")
         if glpi.get("enabled") and glpi.get("server_url"):

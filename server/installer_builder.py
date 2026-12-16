@@ -111,11 +111,11 @@ fi
         companion_blocks.append(f"""
 # Companion 2: MeshCentral Remote Control Agent (auto-joined to device group)
 if ! [ -f /usr/local/mesh_services/meshagent/meshagent ]; then
-  echo "[CSI WatchTower] Installing MeshCentral Agent -> {murl} ..."
+  echo '[CSI WatchTower] Installing MeshCentral Agent -> {murl} ...'
   mkdir -p /tmp/csi-mesh && cd /tmp/csi-mesh
-  curl -fsSLk "{murl}/meshagents?script=1" -o meshinstall.sh 2>/dev/null && \\
+  curl -fsSLk '{murl}/meshagents?script=1' -o meshinstall.sh 2>/dev/null && \\
     chmod +x meshinstall.sh && \\
-    ./meshinstall.sh "{murl}" "{mgid}" >/dev/null 2>&1 || true
+    ./meshinstall.sh '{murl}' '{mgid}' >/dev/null 2>&1 || true
   cd / && rm -rf /tmp/csi-mesh
 fi
 """)
@@ -276,7 +276,8 @@ Write-Host "[Companion] Installing MeshCentral Agent -> {murl} ..." -ForegroundC
 try {{
     if (-not (Get-Service "Mesh Agent" -ErrorAction SilentlyContinue)) {{
         $MeshExe = "$env:TEMP\\meshagent64.exe"
-        Invoke-WebRequest -Uri "{murl}/meshagents?id=4&meshid={mgid}&installflags=0" -OutFile $MeshExe -UseBasicParsing
+        $MeshUrl = '{murl}/meshagents?id=4&meshid={mgid}&installflags=0'
+        Invoke-WebRequest -Uri $MeshUrl -OutFile $MeshExe -UseBasicParsing
         Start-Process -FilePath $MeshExe -Wait -ArgumentList "-fullinstall"
         Remove-Item $MeshExe -Force -ErrorAction SilentlyContinue
     }}
