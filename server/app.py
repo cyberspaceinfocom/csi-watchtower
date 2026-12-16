@@ -42,10 +42,11 @@ from connectors import (
 )
 
 APP_TITLE = "CSI WatchTower"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_PATH = BASE_DIR / "templates" / "index.html"
+AGENT_SCRIPT_PATH = BASE_DIR.parent / "agent" / "watchtower_bridge.py"
 DATA_DIR = Path(os.getenv("WATCHTOWER_DATA_DIR", str(BASE_DIR.parent / "data")))
 DB_PATH = DATA_DIR / "watchtower.db"
 SCREENSHOT_DIR = DATA_DIR / "screenshots"
@@ -1332,25 +1333,177 @@ async def api_get_audit() -> dict[str, Any]:
     return {"status": "ok", "audit": rows}
 
 
-@app.get("/api/onboarding/script", dependencies=[Depends(require_auth)])
-async def api_onboarding_script(request: Request, os_type: str = "linux") -> PlainTextResponse:
+@app.get("/api/agent/download/watchtower_bridge.py")
+async def api_download_agent_script(request: Request, key: str = "") -> Response:
+    if AUTH_PASSWORD and not _is_authenticated(request):
+        expected = _get_agent_key()
+        if not key or not hmac.compare_digest(key.strip(), expected):
+            raise HTTPException(status_code=401, detail="Valid key or admin login required")
+    if not AGENT_SCRIPT_PATH.exists():
+        raise HTTPException(status_code=404, detail="Agent script not found on server")
+    return Response(
+        content=AGENT_SCRIPT_PATH.read_text(encoding="utf-8"),
+        media_type="text/x-python",
+        headers={"Content-Disposition": 'attachment; filename="watchtower_bridge.py"'},
+    )
+
+
+@app.get("/api/onboarding/script")
+async def api_onboarding_script(request: Request, os_type: str = "linux", key: str = "") -> PlainTextResponse:
+    expected = _get_agent_key()
+    if AUTH_PASSWORD and not _is_authenticated(request):
+        if not key or not hmac.compare_digest(key.strip(), expected):
+            raise HTTPException(status_code=401, detail="Valid key or admin login required")
     server_url = str(request.base_url).rstrip("/")
-    key = _get_agent_key()
-    if os_type.lower() == "windows":
-        script = (
-            "# CSI WatchTower Upper-Layer Client Agent Installer (Windows PowerShell)\n"
-            f'$env:WATCHTOWER_SERVER = "{server_url}"\n'
-            f'$env:WATCHTOWER_AGENT_KEY = "{key}"\n'
-            "pip install psutil httpx\n"
-            "python watchtower_bridge.py\n"
-        )
+    os_norm = os_type.strip().lower()
+    dl_url = f"{server_url}/api/agent/download/watchtower_bridge.py?key={expected}"
+
+    if os_norm == "windows":
+        script = f"""# CSI WatchTower Upper-Layer Client Agent Installer (Windows PowerShell — Run as Administrator)
+$ErrorActionPreference = "Stop"
+$InstallDir = "C:\\ProgramData\\CSI-WatchTower-Agent"
+$ServerUrl  = "{server_url}"
+$AgentKey   = "{expected}"
+$DownloadUrl = "{dl_url}"
+
+Write-Host "[CSI WatchTower] Installing Upper-Layer Client Bridge Agent into $InstallDir ..." -ForegroundColor Cyan
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+Invoke-WebRequest -Uri $DownloadUrl -OutFile "$InstallDir\\watchtower_bridge.py" -UseBasicParsing
+
+$Py = (Get-Command python -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+if (-not $Py) {{ $Py = (Get-Command py -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source) }}
+if (-not $Py) {{
+    Write-Host "ERROR: Python 3.10+ not found. Install Python from https://www.python.org/downloads/ (check 'Add to PATH') and re-run." -ForegroundColor Red
+    exit 1
+}}
+
+Write-Host "[CSI WatchTower] Installing Python dependencies (psutil, httpx)..." -ForegroundColor Cyan
+& $Py -m pip install --quiet --upgrade psutil httpx
+
+$Runner = @"
+`$env:WATCHTOWER_SERVER = "$ServerUrl"
+`$env:WATCHTOWER_AGENT_KEY = "$AgentKey"
+& "$Py" "$InstallDir\\watchtower_bridge.py" --interval 30
+"@
+Set-Content -Path "$InstallDir\\run_agent.ps1" -Value $Runner -Encoding UTF8
+
+$TaskName = "CSI-WatchTower-Agent"
+$Action   = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$InstallDir\\run_agent.ps1`""
+$Trigger1 = New-ScheduledTaskTrigger -AtStartup
+$Trigger2 = New-ScheduledTaskTrigger -AtLogOn
+$Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger @($Trigger1, $Trigger2) -Settings $Settings -User "SYSTEM" -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask -TaskName $TaskName
+
+Write-Host "[CSI WatchTower] Installed & started Scheduled Task '$TaskName'!" -ForegroundColor Green
+Write-Host "  Verify in WatchTower UI: $ServerUrl (Tab 3: Endpoints)" -ForegroundColor Green
+Write-Host "  Uninstall: Unregister-ScheduledTask -TaskName '$TaskName' -Confirm:`$false; Remove-Item -Recurse -Force '$InstallDir'" -ForegroundColor Gray
+"""
+    elif os_norm == "macos":
+        script = f"""#!/usr/bin/env bash
+# CSI WatchTower Upper-Layer Client Agent Installer (macOS LaunchAgent)
+set -euo pipefail
+
+INSTALL_DIR="$HOME/.csi-watchtower-agent"
+PLIST="$HOME/Library/LaunchAgents/com.cyberspaceinfocom.watchtower.plist"
+SERVER_URL="{server_url}"
+AGENT_KEY="{expected}"
+DOWNLOAD_URL="{dl_url}"
+
+echo "[CSI WatchTower] Installing agent into $INSTALL_DIR ..."
+mkdir -p "$INSTALL_DIR" "$HOME/Library/LaunchAgents"
+curl -fsSL "$DOWNLOAD_URL" -o "$INSTALL_DIR/watchtower_bridge.py"
+chmod +x "$INSTALL_DIR/watchtower_bridge.py"
+
+python3 -m venv "$INSTALL_DIR/venv"
+"$INSTALL_DIR/venv/bin/pip" install --quiet --upgrade psutil httpx
+
+cat > "$PLIST" <<PLISTEOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.cyberspaceinfocom.watchtower</string>
+  <key>ProgramArguments</key><array>
+    <string>$INSTALL_DIR/venv/bin/python</string>
+    <string>$INSTALL_DIR/watchtower_bridge.py</string>
+    <string>--interval</string><string>30</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>WATCHTOWER_SERVER</key><string>$SERVER_URL</string>
+    <key>WATCHTOWER_AGENT_KEY</key><string>$AGENT_KEY</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$INSTALL_DIR/agent.log</string>
+  <key>StandardErrorPath</key><string>$INSTALL_DIR/agent.err.log</string>
+</dict></plist>
+PLISTEOF
+
+launchctl unload "$PLIST" 2>/dev/null || true
+launchctl load -w "$PLIST"
+echo "[CSI WatchTower] Installed & running via LaunchAgent!"
+echo "  Verify in WatchTower UI: $SERVER_URL (Tab 3: Endpoints)"
+echo "  Uninstall: launchctl unload '$PLIST' && rm -rf '$PLIST' '$INSTALL_DIR'"
+"""
     else:
-        script = (
-            "#!/usr/bin/env bash\n"
-            "# CSI WatchTower Upper-Layer Client Agent Installer (Linux / macOS)\n"
-            f'export WATCHTOWER_SERVER="{server_url}"\n'
-            f'export WATCHTOWER_AGENT_KEY="{key}"\n'
-            "python3 -m pip install --quiet psutil httpx\n"
-            "python3 watchtower_bridge.py\n"
-        )
+        script = f"""#!/usr/bin/env bash
+# CSI WatchTower Upper-Layer Client Agent Installer (Linux systemd — Run with sudo)
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Please run as root (e.g. curl -fsSL ... | sudo bash)"
+  exit 1
+fi
+
+INSTALL_DIR="/opt/csi-watchtower-agent"
+SERVER_URL="{server_url}"
+AGENT_KEY="{expected}"
+DOWNLOAD_URL="{dl_url}"
+HOST_USER="${{SUDO_USER:-$(logname 2>/dev/null || echo root)}}"
+
+echo "[CSI WatchTower] Installing Upper-Layer Client Bridge Agent into $INSTALL_DIR ..."
+mkdir -p "$INSTALL_DIR"
+curl -fsSL "$DOWNLOAD_URL" -o "$INSTALL_DIR/watchtower_bridge.py"
+chmod 755 "$INSTALL_DIR/watchtower_bridge.py"
+
+if command -v apt-get >/dev/null 2>&1; then
+  apt-get update -qq && apt-get install -y -qq python3-venv python3-pip smartmontools >/dev/null 2>&1 || true
+fi
+
+python3 -m venv --system-site-packages "$INSTALL_DIR/venv"
+"$INSTALL_DIR/venv/bin/pip" install --quiet --upgrade psutil httpx
+
+cat > "$INSTALL_DIR/agent.env" <<ENVEOF
+WATCHTOWER_SERVER=$SERVER_URL
+WATCHTOWER_AGENT_KEY=$AGENT_KEY
+WATCHTOWER_HOST_USER=$HOST_USER
+WATCHTOWER_STATE_DIR=$INSTALL_DIR/state
+ENVEOF
+chmod 600 "$INSTALL_DIR/agent.env"
+
+cat > /etc/systemd/system/csi-watchtower-agent.service <<SVCEOF
+[Unit]
+Description=CSI WatchTower Upper-Layer Client Bridge Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=$INSTALL_DIR/agent.env
+ExecStart=$INSTALL_DIR/venv/bin/python $INSTALL_DIR/watchtower_bridge.py --interval 30
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+SVCEOF
+
+systemctl daemon-reload
+systemctl enable --now csi-watchtower-agent
+systemctl --no-pager status csi-watchtower-agent | head -n 12
+echo ""
+echo "[CSI WatchTower] Agent installed & active! Verify at: $SERVER_URL (Tab 3: Endpoints)"
+echo "  Logs:      journalctl -u csi-watchtower-agent -f"
+echo "  Uninstall: sudo systemctl disable --now csi-watchtower-agent && sudo rm -rf /etc/systemd/system/csi-watchtower-agent.service $INSTALL_DIR"
+"""
     return PlainTextResponse(script)

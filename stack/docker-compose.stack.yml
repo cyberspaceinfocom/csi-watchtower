@@ -1,0 +1,153 @@
+# CSI WatchTower — Companion Open-Source Stack (Docker Compose Profiles)
+#
+# Usage Examples:
+#   # Start Core Stack (AdGuard Home + MeshCentral + NetAlertX + ActivityWatch + Uptime Kuma + Ollama):
+#   docker compose -f stack/docker-compose.stack.yml --profile core up -d
+#
+#   # Start Individual Services Only:
+#   docker compose -f stack/docker-compose.stack.yml --profile adguard --profile meshcentral up -d
+#
+#   # Start Full Stack (Core + GLPI CMDB + Kimai Timesheets):
+#   docker compose -f stack/docker-compose.stack.yml --profile core --profile cmdb --profile timesheets up -d
+#
+# Note on Wazuh SIEM:
+#   Wazuh recommends its official multi-container repository:
+#     git clone https://github.com/wazuh/wazuh-docker.git -b v4.9.2
+#     cd wazuh-docker/single-node && docker compose -f generate-indexer-certs.yml run --rm generator && docker compose up -d
+#   Then connect Manager (:55000) & Indexer (:9200) inside CSI WatchTower Tab 6!
+
+services:
+  adguardhome:
+    image: adguard/adguardhome:latest
+    container_name: csi-adguardhome
+    restart: unless-stopped
+    profiles: ["core", "adguard"]
+    ports:
+      - "${ADGUARD_BIND_IP:-0.0.0.0}:53:53/tcp"
+      - "${ADGUARD_BIND_IP:-0.0.0.0}:53:53/udp"
+      - "127.0.0.1:3003:3000/tcp"   # Initial setup wizard
+      - "8093:80/tcp"               # Web UI & REST API
+    volumes:
+      - ./data/adguard/work:/opt/adguardhome/work
+      - ./data/adguard/conf:/opt/adguardhome/conf
+
+  meshcentral:
+    image: ghcr.io/ylianst/meshcentral:latest
+    container_name: csi-meshcentral
+    restart: unless-stopped
+    profiles: ["core", "meshcentral"]
+    ports:
+      - "8086:80"
+      - "8446:443"
+    environment:
+      - HOSTNAME=${MESHCENTRAL_HOSTNAME:-mesh.local}
+      - REVERSE_PROXY=${MESHCENTRAL_REVERSE_PROXY:-false}
+      - IFRAME=false
+      - ALLOW_NEW_ACCOUNTS=false
+    volumes:
+      - ./data/meshcentral/data:/opt/meshcentral/meshcentral-data
+      - ./data/meshcentral/files:/opt/meshcentral/meshcentral-files
+
+  netalertx:
+    image: jokobsk/netalertx:latest
+    container_name: csi-netalertx
+    restart: unless-stopped
+    profiles: ["core", "netalertx"]
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - NET_BIND_SERVICE
+    environment:
+      - TZ=${TZ:-UTC}
+      - PORT=20211
+      - GRAPHQL_PORT=20212
+    volumes:
+      - ./data/netalertx/config:/data/config
+      - ./data/netalertx/db:/data/db
+
+  activitywatch:
+    image: activitywatch/aw-server:latest
+    container_name: csi-activitywatch
+    restart: unless-stopped
+    profiles: ["core", "activitywatch"]
+    ports:
+      - "127.0.0.1:5600:5600"
+    volumes:
+      - ./data/activitywatch:/root/.local/share/activitywatch
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    container_name: csi-uptime-kuma
+    restart: unless-stopped
+    profiles: ["core", "uptime-kuma"]
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./data/uptime-kuma:/app/data
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: csi-ollama
+    restart: unless-stopped
+    profiles: ["core", "ollama"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ./data/ollama:/root/.ollama
+
+  glpi-db:
+    image: mariadb:10.11
+    container_name: csi-glpi-db
+    restart: unless-stopped
+    profiles: ["cmdb", "glpi"]
+    environment:
+      - MARIADB_ROOT_PASSWORD=${GLPI_DB_ROOT_PASSWORD:-change_me_root}
+      - MARIADB_DATABASE=glpi
+      - MARIADB_USER=glpi
+      - MARIADB_PASSWORD=${GLPI_DB_PASSWORD:-change_me_glpi}
+    volumes:
+      - ./data/glpi-db:/var/lib/mysql
+
+  glpi:
+    image: diouxx/glpi:latest
+    container_name: csi-glpi
+    restart: unless-stopped
+    profiles: ["cmdb", "glpi"]
+    depends_on:
+      - glpi-db
+    ports:
+      - "8087:80"
+    environment:
+      - TIMEZONE=${TZ:-UTC}
+    volumes:
+      - ./data/glpi:/var/www/html/glpi
+
+  kimai-db:
+    image: mariadb:10.11
+    container_name: csi-kimai-db
+    restart: unless-stopped
+    profiles: ["timesheets", "kimai"]
+    environment:
+      - MARIADB_ROOT_PASSWORD=${KIMAI_DB_ROOT_PASSWORD:-change_me_root}
+      - MARIADB_DATABASE=kimai
+      - MARIADB_USER=kimai
+      - MARIADB_PASSWORD=${KIMAI_DB_PASSWORD:-change_me_kimai}
+    volumes:
+      - ./data/kimai-db:/var/lib/mysql
+
+  kimai:
+    image: kimai/kimai2:apache
+    container_name: csi-kimai
+    restart: unless-stopped
+    profiles: ["timesheets", "kimai"]
+    depends_on:
+      - kimai-db
+    ports:
+      - "8089:8001"
+    environment:
+      - ADMINMAIL=${KIMAI_ADMIN_EMAIL:-admin@example.com}
+      - ADMINPASS=${KIMAI_ADMIN_PASSWORD:-change_me_admin}
+      - DATABASE_URL=mysql://kimai:${KIMAI_DB_PASSWORD:-change_me_kimai}@kimai-db:3306/kimai?charset=utf8mb4&serverVersion=10.11.0-MariaDB
+    volumes:
+      - ./data/kimai:/opt/kimai/var/data

@@ -917,22 +917,57 @@ tr:hover td { background: var(--bg-hover); }
   <section class="tab-panel" id="tab-settings">
     <div class="card">
       <div class="section-head">
-        <h2 class="section-title">🚀 1-Click Upper-Layer Client Bridge Agent Rollout</h2>
+        <h2 class="section-title">🚀 1-Click Upper-Layer Client Bridge Agent Rollout (Auto-Service Installer)</h2>
         <div class="inline-controls">
           <span class="muted" style="font-size:12px;">Agent Key:</span>
           <code class="mono" id="agentKeyDisplay" style="background:var(--bg);padding:4px 8px;border-radius:6px;border:1px solid var(--border);">-</code>
           <button class="btn btn-sm" id="btnCopyAgentKey" type="button">📋 Copy Key</button>
+          <a class="btn btn-sm" id="btnDownloadAgentPy" href="/api/agent/download/watchtower_bridge.py" download>⬇️ watchtower_bridge.py</a>
         </div>
       </div>
       <p class="muted" style="margin-top:0;font-size:12.5px;">
-        Install this thin Upper-Layer Agent on staff Windows, Linux, or macOS PCs. It reads local ActivityWatch buckets, checks native agents (Wazuh, MeshAgent, GLPI), streams hardware/SMART/installed-app telemetry, and enforces USB/File DLP policies.
+        Run the 1-line installer on any staff Windows, Linux, or macOS PC. It automatically downloads <code>watchtower_bridge.py</code> from this server, installs Python dependencies, and registers a permanent background service (systemd / Task Scheduler / LaunchAgent) that survives reboots.
       </p>
       <div class="inline-controls" style="margin-bottom:8px;">
-        <button class="btn btn-sm btn-primary" id="btnScriptLinux" type="button">🐧 Linux / macOS (.sh)</button>
-        <button class="btn btn-sm" id="btnScriptWindows" type="button">🪟 Windows PowerShell (.ps1)</button>
-        <button class="btn btn-sm" id="btnCopyScript" type="button">📋 Copy Script</button>
+        <button class="btn btn-sm btn-primary" id="btnScriptLinux" type="button">🐧 Linux (systemd)</button>
+        <button class="btn btn-sm" id="btnScriptWindows" type="button">🪟 Windows (PowerShell Admin)</button>
+        <button class="btn btn-sm" id="btnScriptMacos" type="button">🍎 macOS (LaunchAgent)</button>
+        <button class="btn btn-sm btn-success" id="btnCopyOneLiner" type="button">⚡ Copy 1-Line Command</button>
+        <button class="btn btn-sm" id="btnCopyScript" type="button">📋 Copy Full Script</button>
       </div>
-      <pre class="code-box" id="onboardingScriptBox">Loading onboarding script...</pre>
+      <div class="form-row" style="margin-bottom:8px;">
+        <label for="oneLinerBox">⚡ 1-Line Install Command (Paste on Target Client PC)</label>
+        <input type="text" id="oneLinerBox" class="mono" readonly style="width:100%;" value="Loading..." />
+      </div>
+      <details>
+        <summary style="cursor:pointer;font-size:12.5px;color:var(--accent);margin-bottom:6px;font-weight:600;">View Full Generated Installer Script</summary>
+        <pre class="code-box" id="onboardingScriptBox">Loading onboarding script...</pre>
+      </details>
+    </div>
+
+    <div class="card">
+      <h2 class="section-title" style="margin-bottom:8px;">🧩 Supported Open-Source Stack &amp; Companion Agents Guide</h2>
+      <p class="muted" style="margin-top:0;font-size:12.5px;">
+        CSI WatchTower acts as a clean MIT Upper-Layer Command Center. Deploy any subset of these official open-source servers (using <code>stack/docker-compose.stack.yml</code> or existing instances) and connect them below:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Application</th><th>Role in WatchTower</th><th>Default Port</th><th>Client / Network Setup Required</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Wazuh SIEM</strong></td><td>Endpoint threat detection, FIM, security alerts</td><td class="mono">:55000 / :9200</td><td>Install official <code>wazuh-agent</code> on PCs (monitored for tamper by WatchTower)</td></tr>
+            <tr><td><strong>MeshCentral</strong></td><td>1-click Live Remote Desktop, Shell &amp; Files</td><td class="mono">:8086 / :443</td><td>Install <code>meshagent</code> from MeshCentral UI → paste Node ID in Tab 3</td></tr>
+            <tr><td><strong>AdGuard Home</strong></td><td>Office DNS filtering, SafeSearch, Social/App blocking</td><td class="mono">:8093 / DNS :53</td><td>Set office router DHCP Primary DNS to your WatchTower/AdGuard server IP</td></tr>
+            <tr><td><strong>NetAlertX</strong></td><td>LAN device inventory &amp; Rogue MAC/IP detection</td><td class="mono">:20211 / :20212</td><td>Copy <code>API_TOKEN</code> from NetAlertX Settings (auto-falls back to Host ARP if unset)</td></tr>
+            <tr><td><strong>ActivityWatch</strong></td><td>Window title, app &amp; browser time tracking</td><td class="mono">:5600 (local)</td><td>Install ActivityWatch on staff PCs (auto-bridged by <code>watchtower_bridge.py</code>)</td></tr>
+            <tr><td><strong>GLPI CMDB</strong></td><td>IT hardware asset &amp; ticket management</td><td class="mono">:8087</td><td>Optional: install <code>glpi-agent</code> on PCs + enter GLPI URL below</td></tr>
+            <tr><td><strong>Kimai</strong></td><td>Timesheet &amp; project billing sync</td><td class="mono">:8089</td><td>Server-side only — enter Kimai URL &amp; API token below</td></tr>
+            <tr><td><strong>Uptime Kuma</strong></td><td>Server &amp; website uptime monitoring</td><td class="mono">:3001</td><td>Server-side only — enter Uptime Kuma URL below</td></tr>
+            <tr><td><strong>Ollama Local AI</strong></td><td>Private 1-click AI Incident &amp; Alert Explainer</td><td class="mono">:11434</td><td>Server-side only — pull <code>qwen2.5:latest</code> or <code>llama3.2:1b</code></td></tr>
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <div class="grid-2">
@@ -1829,6 +1864,8 @@ tr:hover td { background: var(--bg-hover); }
     ]);
 
     $("agentKeyDisplay").textContent = polData.agent_key || "-";
+    state.agentKey = polData.agent_key || "";
+    $("btnDownloadAgentPy").href = `/api/agent/download/watchtower_bridge.py?key=${encodeURIComponent(state.agentKey)}`;
     loadOnboardingScript(state.scriptOs);
 
     const defPol = (polData.policies || []).find(p => p.group_name === "default") || (polData.policies || [])[0];
@@ -1906,6 +1943,17 @@ tr:hover td { background: var(--bg-hover); }
     state.scriptOs = osType;
     $("btnScriptLinux").classList.toggle("btn-primary", osType === "linux");
     $("btnScriptWindows").classList.toggle("btn-primary", osType === "windows");
+    $("btnScriptMacos").classList.toggle("btn-primary", osType === "macos");
+    const origin = window.location.origin;
+    const keyQ = state.agentKey ? `&key=${encodeURIComponent(state.agentKey)}` : "";
+    const scriptUrl = `${origin}/api/onboarding/script?os_type=${encodeURIComponent(osType)}${keyQ}`;
+    if (osType === "windows") {
+      $("oneLinerBox").value = `irm "${scriptUrl}" | iex`;
+    } else if (osType === "macos") {
+      $("oneLinerBox").value = `curl -fsSL "${scriptUrl}" | bash`;
+    } else {
+      $("oneLinerBox").value = `curl -fsSL "${scriptUrl}" | sudo bash`;
+    }
     try {
       const txt = await api(`/api/onboarding/script?os_type=${encodeURIComponent(osType)}`);
       $("onboardingScriptBox").textContent = txt;
@@ -1915,13 +1963,18 @@ tr:hover td { background: var(--bg-hover); }
   }
   $("btnScriptLinux").addEventListener("click", () => loadOnboardingScript("linux"));
   $("btnScriptWindows").addEventListener("click", () => loadOnboardingScript("windows"));
+  $("btnScriptMacos").addEventListener("click", () => loadOnboardingScript("macos"));
   $("btnCopyAgentKey").addEventListener("click", () => {
     navigator.clipboard?.writeText($("agentKeyDisplay").textContent || "");
     toast("Agent enrollment key copied");
   });
+  $("btnCopyOneLiner").addEventListener("click", () => {
+    navigator.clipboard?.writeText($("oneLinerBox").value || "");
+    toast("1-line install command copied!");
+  });
   $("btnCopyScript").addEventListener("click", () => {
     navigator.clipboard?.writeText($("onboardingScriptBox").textContent || "");
-    toast("Rollout script copied");
+    toast("Full installer script copied");
   });
 
   $("btnSavePolicy").addEventListener("click", async () => {
