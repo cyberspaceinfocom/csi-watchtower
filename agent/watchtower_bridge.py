@@ -45,7 +45,7 @@ try:
 except ImportError:
     psutil = None
 
-AGENT_VERSION = "1.2.1"
+AGENT_VERSION = "2.0.0"
 DEFAULT_STATE_DIR = Path(os.getenv("WATCHTOWER_STATE_DIR", str(Path.home() / ".csi-watchtower-agent")))
 
 

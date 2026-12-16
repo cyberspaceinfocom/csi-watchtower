@@ -48,7 +48,7 @@ from installer_builder import (
 )
 
 APP_TITLE = "CSI WatchTower"
-APP_VERSION = "1.2.1"
+APP_VERSION = "2.0.0"
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_PATH = BASE_DIR / "templates" / "index.html"
@@ -170,6 +170,7 @@ DEFAULT_CONNECTORS: dict[str, dict[str, Any]] = {
     "meshcentral": {
         "url": os.getenv("MESHCENTRAL_URL", ""),
         "public_url": os.getenv("MESHCENTRAL_PUBLIC_URL", ""),
+        "mesh_group_id": os.getenv("MESHCENTRAL_GROUP_ID", ""),
     },
     "netalertx": {
         "url": os.getenv("NETALERTX_API_URL", ""),
@@ -1378,11 +1379,74 @@ async def api_download_agent_script(request: Request, key: str = "") -> Response
     )
 
 
+def _build_bootstrap_manifest(request: Request, full_bundle: bool = True, include_aw: bool = False) -> dict[str, Any]:
+    server_url = str(request.base_url).rstrip("/")
+    host = request.url.hostname or "127.0.0.1"
+    conns = _get_connectors()
+
+    def _publicize(u: str) -> str:
+        raw = (u or "").strip().rstrip("/")
+        if not raw:
+            return ""
+        return raw.replace("127.0.0.1", host).replace("localhost", host)
+
+    waz_cfg = conns.get("wazuh") or {}
+    mesh_cfg = conns.get("meshcentral") or {}
+    glpi_cfg = conns.get("glpi") or {}
+    ag_cfg = conns.get("adguard") or {}
+
+    return {
+        "status": "ok",
+        "version": APP_VERSION,
+        "server_url": server_url,
+        "server_host": host,
+        "full_bundle": full_bundle,
+        "wazuh": {
+            "enabled": bool(full_bundle and (waz_cfg.get("manager_url") or waz_cfg.get("indexer_url"))),
+            "manager_host": host,
+            "port": 1514,
+            "reg_port": 1515,
+        },
+        "meshcentral": {
+            "enabled": bool(full_bundle and (mesh_cfg.get("public_url") or mesh_cfg.get("url")) and mesh_cfg.get("mesh_group_id")),
+            "public_url": _publicize(mesh_cfg.get("public_url") or mesh_cfg.get("url") or ""),
+            "mesh_group_id": str(mesh_cfg.get("mesh_group_id") or "").strip(),
+        },
+        "glpi": {
+            "enabled": bool(full_bundle and glpi_cfg.get("url")),
+            "server_url": _publicize(glpi_cfg.get("url") or ""),
+        },
+        "activitywatch": {
+            "enabled": bool(full_bundle or include_aw),
+        },
+        "adguard": {
+            "enabled": bool(ag_cfg.get("url")),
+            "dns_ip": host,
+        },
+    }
+
+
+@app.get("/api/agent/bootstrap")
+async def api_agent_bootstrap(
+    request: Request,
+    key: str = "",
+    full_bundle: bool = True,
+    x_watchtower_agent_key: str | None = Header(default=None),
+) -> dict[str, Any]:
+    expected = _get_agent_key()
+    provided = (x_watchtower_agent_key or key or "").strip()
+    if not _is_authenticated(request):
+        if not provided or not hmac.compare_digest(provided, expected):
+            raise HTTPException(status_code=401, detail="Valid X-WatchTower-Agent-Key or key query param required")
+    return _build_bootstrap_manifest(request, full_bundle=full_bundle, include_aw=full_bundle)
+
+
 @app.get("/api/agent/installer/{platform_id}")
 async def api_download_one_click_installer(
     platform_id: str,
     request: Request,
     include_aw: bool = False,
+    full_bundle: bool = True,
     key: str = "",
 ) -> Response:
     expected = _get_agent_key()
@@ -1391,6 +1455,7 @@ async def api_download_one_click_installer(
             raise HTTPException(status_code=401, detail="Valid key or admin login required")
     server_url = str(request.base_url).rstrip("/")
     pid = platform_id.strip().lower()
+    bundle = _build_bootstrap_manifest(request, full_bundle=full_bundle, include_aw=include_aw) if (full_bundle or include_aw) else {}
 
     if pid == "linux-deb":
         if not AGENT_SCRIPT_PATH.exists():
@@ -1401,6 +1466,7 @@ async def api_download_one_click_installer(
             agent_py_bytes=AGENT_SCRIPT_PATH.read_bytes(),
             version=APP_VERSION,
             include_aw=include_aw,
+            bundle=bundle,
         )
         return Response(
             content=deb_bytes,
@@ -1408,14 +1474,14 @@ async def api_download_one_click_installer(
             headers={"Content-Disposition": f'attachment; filename="csi-watchtower-agent_{APP_VERSION}_all.deb"'},
         )
     if pid == "windows":
-        bat = build_windows_bat(server_url=server_url, agent_key=expected, include_aw=include_aw)
+        bat = build_windows_bat(server_url=server_url, agent_key=expected, include_aw=include_aw, bundle=bundle)
         return Response(
             content=bat.encode("utf-8"),
             media_type="application/octet-stream",
             headers={"Content-Disposition": 'attachment; filename="CSI-WatchTower-Agent-Setup.bat"'},
         )
     if pid == "macos":
-        cmd = build_macos_command(server_url=server_url, agent_key=expected, include_aw=include_aw)
+        cmd = build_macos_command(server_url=server_url, agent_key=expected, include_aw=include_aw or full_bundle)
         return Response(
             content=cmd.encode("utf-8"),
             media_type="application/octet-stream",
@@ -1425,7 +1491,13 @@ async def api_download_one_click_installer(
 
 
 @app.get("/api/onboarding/script")
-async def api_onboarding_script(request: Request, os_type: str = "linux", key: str = "", include_aw: bool = False) -> PlainTextResponse:
+async def api_onboarding_script(
+    request: Request,
+    os_type: str = "linux",
+    key: str = "",
+    include_aw: bool = False,
+    full_bundle: bool = True,
+) -> PlainTextResponse:
     expected = _get_agent_key()
     if AUTH_PASSWORD and not _is_authenticated(request):
         if not key or not hmac.compare_digest(key.strip(), expected):
@@ -1433,9 +1505,61 @@ async def api_onboarding_script(request: Request, os_type: str = "linux", key: s
     server_url = str(request.base_url).rstrip("/")
     os_norm = os_type.strip().lower()
     dl_url = f"{server_url}/api/agent/download/watchtower_bridge.py?key={expected}"
+    bundle = _build_bootstrap_manifest(request, full_bundle=full_bundle, include_aw=include_aw) if (full_bundle or include_aw) else {}
+    waz = bundle.get("wazuh") or {}
+    mesh = bundle.get("meshcentral") or {}
+    glpi = bundle.get("glpi") or {}
 
     if os_norm == "windows":
-        script = f"""# CSI WatchTower Upper-Layer Client Agent Installer (Windows PowerShell — Run as Administrator)
+        win_extra = []
+        if waz.get("enabled") and waz.get("manager_host"):
+            wh = waz["manager_host"]
+            win_extra.append(f"""
+Write-Host "[CSI WatchTower] Installing & enrolling Wazuh SIEM Agent -> {wh} ..." -ForegroundColor Cyan
+try {{
+    if (-not (Get-Service WazuhSvc -ErrorAction SilentlyContinue)) {{
+        $WazMsi = "$env:TEMP\\wazuh-agent.msi"
+        Invoke-WebRequest -Uri "https://packages.wazuh.com/4.x/windows/wazuh-agent-4.14.0-1.msi" -OutFile $WazMsi -UseBasicParsing
+        Start-Process msiexec.exe -Wait -ArgumentList "/i `"$WazMsi`" /q WAZUH_MANAGER=`"{wh}`""
+        Start-Service WazuhSvc -ErrorAction SilentlyContinue
+        Remove-Item $WazMsi -Force -ErrorAction SilentlyContinue
+    }}
+}} catch {{ Write-Host "  (Wazuh skipped: $_)" -ForegroundColor Yellow }}""")
+        if mesh.get("enabled") and mesh.get("public_url") and mesh.get("mesh_group_id"):
+            mu, mg = mesh["public_url"].rstrip("/"), mesh["mesh_group_id"]
+            win_extra.append(f"""
+Write-Host "[CSI WatchTower] Installing MeshCentral Agent -> {mu} ..." -ForegroundColor Cyan
+try {{
+    if (-not (Get-Service "Mesh Agent" -ErrorAction SilentlyContinue)) {{
+        $MeshExe = "$env:TEMP\\meshagent64.exe"
+        Invoke-WebRequest -Uri "{mu}/meshagents?id=4&meshid={mg}&installflags=0" -OutFile $MeshExe -UseBasicParsing
+        Start-Process -FilePath $MeshExe -Wait -ArgumentList "-fullinstall"
+        Remove-Item $MeshExe -Force -ErrorAction SilentlyContinue
+    }}
+}} catch {{ Write-Host "  (MeshAgent skipped: $_)" -ForegroundColor Yellow }}""")
+        if glpi.get("enabled") and glpi.get("server_url"):
+            gu = glpi["server_url"].rstrip("/")
+            win_extra.append(f"""
+Write-Host "[CSI WatchTower] Installing GLPI Agent -> {gu} ..." -ForegroundColor Cyan
+try {{
+    if (-not (Get-Service glpi-agent -ErrorAction SilentlyContinue)) {{
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/glpi-project/glpi-agent/releases/latest"
+        $msiUrl = ($rel.assets | Where-Object {{ $_.name -match "x64\\.msi$" }} | Select-Object -First 1).browser_download_url
+        if ($msiUrl) {{
+            $GlpiMsi = "$env:TEMP\\glpi-agent.msi"
+            Invoke-WebRequest -Uri $msiUrl -OutFile $GlpiMsi -UseBasicParsing
+            Start-Process msiexec.exe -Wait -ArgumentList "/i `"$GlpiMsi`" /quiet RUNNOW=1 SERVER=`"{gu}/`""
+            Remove-Item $GlpiMsi -Force -ErrorAction SilentlyContinue
+        }}
+    }}
+}} catch {{ Write-Host "  (GLPI skipped: $_)" -ForegroundColor Yellow }}""")
+        if include_aw or (bundle.get("activitywatch") or {}).get("enabled"):
+            win_extra.append("""
+Write-Host "[CSI WatchTower] Installing ActivityWatch companion..." -ForegroundColor Cyan
+try { winget install --id ActivityWatch.ActivityWatch -e --silent --accept-package-agreements --accept-source-agreements | Out-Null } catch {}""")
+        win_extra_str = "\n".join(win_extra)
+
+        script = f"""# CSI WatchTower v{APP_VERSION} Unified Client Installer (Windows PowerShell — Run as Administrator)
 $ErrorActionPreference = "Stop"
 $InstallDir = "C:\\ProgramData\\CSI-WatchTower-Agent"
 $ServerUrl  = "{server_url}"
@@ -1449,12 +1573,19 @@ Invoke-WebRequest -Uri $DownloadUrl -OutFile "$InstallDir\\watchtower_bridge.py"
 $Py = (Get-Command python -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
 if (-not $Py) {{ $Py = (Get-Command py -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source) }}
 if (-not $Py) {{
+    Write-Host "Installing Python 3.12 via winget..." -ForegroundColor Yellow
+    winget install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements
+    $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+    $Py = (Get-Command python -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+}}
+if (-not $Py) {{
     Write-Host "ERROR: Python 3.10+ not found. Install Python from https://www.python.org/downloads/ (check 'Add to PATH') and re-run." -ForegroundColor Red
     exit 1
 }}
 
 Write-Host "[CSI WatchTower] Installing Python dependencies (psutil, httpx)..." -ForegroundColor Cyan
 & $Py -m pip install --quiet --upgrade psutil httpx
+{win_extra_str}
 
 $Runner = @"
 `$env:WATCHTOWER_SERVER = "$ServerUrl"
@@ -1522,8 +1653,57 @@ echo "  Verify in WatchTower UI: $SERVER_URL (Tab 3: Endpoints)"
 echo "  Uninstall: launchctl unload '$PLIST' && rm -rf '$PLIST' '$INSTALL_DIR'"
 """
     else:
+        lin_extra = []
+        if waz.get("enabled") and waz.get("manager_host"):
+            wh = waz["manager_host"]
+            lin_extra.append(f"""
+if ! [ -f /var/ossec/bin/wazuh-control ] && command -v apt-get >/dev/null 2>&1; then
+  echo "[CSI WatchTower] Installing & enrolling Wazuh SIEM Agent -> {wh} ..."
+  curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import 2>/dev/null || true
+  chmod 644 /usr/share/keyrings/wazuh.gpg 2>/dev/null || true
+  echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" > /etc/apt/sources.list.d/wazuh.list
+  apt-get update -qq >/dev/null 2>&1 || true
+  WAZUH_MANAGER="{wh}" DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wazuh-agent >/dev/null 2>&1 || true
+  systemctl daemon-reload 2>/dev/null || true
+  systemctl enable --now wazuh-agent 2>/dev/null || true
+fi""")
+        if mesh.get("enabled") and mesh.get("public_url") and mesh.get("mesh_group_id"):
+            mu, mg = mesh["public_url"].rstrip("/"), mesh["mesh_group_id"]
+            lin_extra.append(f"""
+if ! [ -f /usr/local/mesh_services/meshagent/meshagent ]; then
+  echo "[CSI WatchTower] Installing MeshCentral Agent -> {mu} ..."
+  mkdir -p /tmp/csi-mesh && cd /tmp/csi-mesh
+  curl -fsSLk "{mu}/meshagents?script=1" -o meshinstall.sh 2>/dev/null && chmod +x meshinstall.sh && ./meshinstall.sh "{mu}" "{mg}" >/dev/null 2>&1 || true
+  cd / && rm -rf /tmp/csi-mesh
+fi""")
+        if glpi.get("enabled") and glpi.get("server_url"):
+            gu = glpi["server_url"].rstrip("/")
+            lin_extra.append(f"""
+if ! command -v glpi-agent >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+  echo "[CSI WatchTower] Installing GLPI Agent -> {gu} ..."
+  GLPI_DEB="$(curl -fsSL https://api.github.com/repos/glpi-project/glpi-agent/releases/latest 2>/dev/null | grep -oE 'https://[^\"]+glpi-agent_[^\"]+_all\\.deb' | head -n 1 || true)"
+  if [ -n "$GLPI_DEB" ]; then
+    curl -fsSL "$GLPI_DEB" -o /tmp/glpi-agent.deb && (dpkg -i /tmp/glpi-agent.deb || DEBIAN_FRONTEND=noninteractive apt-get install -y -f -qq) >/dev/null 2>&1 || true
+    rm -f /tmp/glpi-agent.deb
+    mkdir -p /etc/glpi-agent/conf.d
+    echo "server = {gu}/" > /etc/glpi-agent/conf.d/csi-watchtower.cfg
+    systemctl enable --now glpi-agent 2>/dev/null || true
+  fi
+fi""")
+        if include_aw or (bundle.get("activitywatch") or {}).get("enabled"):
+            lin_extra.append("""
+if ! command -v aw-qt >/dev/null 2>&1 && ! [ -d /opt/activitywatch ]; then
+  echo "[CSI WatchTower] Installing ActivityWatch companion..."
+  AW_URL="$(curl -fsSL https://api.github.com/repos/ActivityWatch/activitywatch/releases/latest 2>/dev/null | grep -oE 'https://[^\"]+linux-x86_64\\.zip' | head -n 1 || true)"
+  if [ -n "$AW_URL" ]; then
+    mkdir -p /opt/activitywatch
+    curl -fsSL "$AW_URL" -o /tmp/aw.zip && python3 -m zipfile -e /tmp/aw.zip /opt/activitywatch && rm -f /tmp/aw.zip || true
+  fi
+fi""")
+        lin_extra_str = "\n".join(lin_extra)
+
         script = f"""#!/usr/bin/env bash
-# CSI WatchTower Upper-Layer Client Agent Installer (Linux systemd — Run with sudo)
+# CSI WatchTower v{APP_VERSION} Unified Client Installer (Linux systemd — Run with sudo)
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -1535,7 +1715,7 @@ INSTALL_DIR="/opt/csi-watchtower-agent"
 SERVER_URL="{server_url}"
 AGENT_KEY="{expected}"
 DOWNLOAD_URL="{dl_url}"
-HOST_USER="${{SUDO_USER:-$(logname 2>/dev/null || echo root)}}"
+HOST_USER="${{SUDO_USER:-$(who 2>/dev/null | awk '$1 != "root" {{print $1; exit}}' || echo root)}}"
 
 echo "[CSI WatchTower] Installing Upper-Layer Client Bridge Agent into $INSTALL_DIR ..."
 mkdir -p "$INSTALL_DIR"
@@ -1576,9 +1756,10 @@ SVCEOF
 
 systemctl daemon-reload
 systemctl enable --now csi-watchtower-agent
-systemctl --no-pager status csi-watchtower-agent | head -n 12
+{lin_extra_str}
+systemctl --no-pager status csi-watchtower-agent | head -n 10
 echo ""
-echo "[CSI WatchTower] Agent installed & active! Verify at: $SERVER_URL (Tab 3: Endpoints)"
+echo "[CSI WatchTower] Unified Agent Stack installed & active! Verify at: $SERVER_URL (Tab 3: Endpoints)"
 echo "  Logs:      journalctl -u csi-watchtower-agent -f"
 echo "  Uninstall: sudo systemctl disable --now csi-watchtower-agent && sudo rm -rf /etc/systemd/system/csi-watchtower-agent.service $INSTALL_DIR"
 """

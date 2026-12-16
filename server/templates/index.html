@@ -934,9 +934,12 @@ tr:hover td { background: var(--bg-hover); }
       <p class="muted" style="margin-top:0;font-size:12.5px;">
         <strong>No typing URL or Key!</strong> Download the pre-configured installer below on any office PC and <strong>double-click</strong> to install &amp; auto-connect to this server permanently (survives reboots).
       </p>
-      <div class="inline-controls" style="margin-bottom:12px;">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;font-weight:600;">
-          <input type="checkbox" id="chkIncludeAw" /> ➕ Also auto-install ActivityWatch companion (Staff Activity &amp; Window Tracking)
+      <div class="inline-controls" style="margin-bottom:12px;gap:16px;">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;font-weight:700;color:var(--green);">
+          <input type="checkbox" id="chkFullBundle" checked /> ⚡ 1-Key Full Auto-Bundle (WatchTower + Wazuh Agent + MeshAgent + GLPI Agent + ActivityWatch)
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;">
+          <input type="checkbox" id="chkIncludeAw" checked /> ➕ ActivityWatch Companion
         </label>
       </div>
       <div class="grid-3" style="margin-bottom:14px;">
@@ -1165,6 +1168,7 @@ tr:hover td { background: var(--bg-hover); }
     { key: "meshcentral", title: "🖥️ MeshCentral Remote", fields: [
       { k: "url", label: "Internal URL", ph: "http://127.0.0.1:8086" },
       { k: "public_url", label: "Public Browser URL", ph: "https://mesh.example.com" },
+      { k: "mesh_group_id", label: "Auto-Enroll Group ID", ph: "mesh raw group id (optional)" },
     ]},
     { key: "netalertx", title: "📡 NetAlertX LAN Scanner", fields: [
       { k: "url", label: "GraphQL API URL", ph: "http://127.0.0.1:20212" },
@@ -2002,11 +2006,17 @@ tr:hover td { background: var(--bg-hover); }
   function updateInstallerLinks() {
     const k = encodeURIComponent(state.agentKey || "");
     const aw = $("chkIncludeAw").checked ? "true" : "false";
+    const fb = $("chkFullBundle").checked ? "true" : "false";
     $("btnDownloadAgentPy").href = `/api/agent/download/watchtower_bridge.py?key=${k}`;
-    $("btnDlLinuxDeb").href = `/api/agent/installer/linux-deb?include_aw=${aw}&key=${k}`;
-    $("btnDlWinBat").href = `/api/agent/installer/windows?include_aw=${aw}&key=${k}`;
-    $("btnDlMacCmd").href = `/api/agent/installer/macos?include_aw=${aw}&key=${k}`;
+    $("btnDlLinuxDeb").href = `/api/agent/installer/linux-deb?full_bundle=${fb}&include_aw=${aw}&key=${k}`;
+    $("btnDlWinBat").href = `/api/agent/installer/windows?full_bundle=${fb}&include_aw=${aw}&key=${k}`;
+    $("btnDlMacCmd").href = `/api/agent/installer/macos?full_bundle=${fb}&include_aw=${aw}&key=${k}`;
   }
+  $("chkFullBundle").addEventListener("change", () => {
+    if ($("chkFullBundle").checked) $("chkIncludeAw").checked = true;
+    updateInstallerLinks();
+    loadOnboardingScript(state.scriptOs);
+  });
   $("chkIncludeAw").addEventListener("change", () => {
     updateInstallerLinks();
     loadOnboardingScript(state.scriptOs);
@@ -2019,8 +2029,9 @@ tr:hover td { background: var(--bg-hover); }
     $("btnScriptMacos").classList.toggle("btn-primary", osType === "macos");
     const origin = window.location.origin;
     const keyQ = state.agentKey ? `&key=${encodeURIComponent(state.agentKey)}` : "";
+    const fbQ = $("chkFullBundle").checked ? "&full_bundle=true" : "&full_bundle=false";
     const awQ = $("chkIncludeAw").checked ? "&include_aw=true" : "";
-    const scriptUrl = `${origin}/api/onboarding/script?os_type=${encodeURIComponent(osType)}${awQ}${keyQ}`;
+    const scriptUrl = `${origin}/api/onboarding/script?os_type=${encodeURIComponent(osType)}${fbQ}${awQ}${keyQ}`;
     if (osType === "windows") {
       $("oneLinerBox").value = `irm "${scriptUrl}" | iex`;
     } else if (osType === "macos") {
@@ -2029,7 +2040,7 @@ tr:hover td { background: var(--bg-hover); }
       $("oneLinerBox").value = `curl -fsSL "${scriptUrl}" | sudo bash`;
     }
     try {
-      const txt = await api(`/api/onboarding/script?os_type=${encodeURIComponent(osType)}${awQ}`);
+      const txt = await api(`/api/onboarding/script?os_type=${encodeURIComponent(osType)}${fbQ}${awQ}`);
       $("onboardingScriptBox").textContent = txt;
     } catch (err) {
       $("onboardingScriptBox").textContent = `Error: ${err.message}`;

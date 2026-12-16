@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
-# CSI WatchTower — 1-Command Server Installer (Docker or Native Linux systemd)
+# CSI WatchTower v2.0.0 — 1-Command Linux Server & Full Stack Installer (MIT)
+# Linux Server ONLY (Client PCs support Windows, Linux & macOS via 1 API Key!)
+#
 # Usage:
-#   ./install-server.sh                  # Docker deployment (default, recommended)
-#   ./install-server.sh --with-stack     # Docker + Core Supported Open-Source Stack
-#   ./install-server.sh --native         # Native Python + systemd service (no Docker)
+#   ./install-server.sh                # WatchTower Server (Docker) + Master API Key
+#   ./install-server.sh --all          # WatchTower + ALL Open-Source Stack + Auto-Wire + Master API Key
+#   ./install-server.sh --with-stack   # Alias for --all
+#   sudo ./install-server.sh --native  # Native Linux systemd (without Docker)
 set -euo pipefail
+
+if [ "$(uname -s)" != "Linux" ]; then
+  echo "ERROR: CSI WatchTower Server requires Linux (Ubuntu/Debian/RHEL). For Windows/macOS staff PCs, use the 1-Click Client Agent installer from Tab 6!"
+  exit 1
+fi
 
 MODE="docker"
 WITH_STACK=0
@@ -14,12 +22,12 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 for arg in "$@"; do
   case "$arg" in
     --native) MODE="native" ;;
-    --with-stack) WITH_STACK=1 ;;
+    --all|--with-stack) WITH_STACK=1 ;;
     --help|-h)
-      echo "Usage: $0 [--native] [--with-stack]"
-      echo "  (default)      Build & start CSI WatchTower via Docker Compose on port $PORT"
-      echo "  --with-stack   Also deploy companion open-source stack (AdGuard, MeshCentral, NetAlertX, ActivityWatch, Uptime Kuma, Ollama)"
-      echo "  --native       Install as native Python systemd service in /opt/csi-watchtower"
+      echo "Usage: $0 [--all | --with-stack | --native]"
+      echo "  (default)          Install CSI WatchTower Server via Docker on port $PORT"
+      echo "  --all/--with-stack Install WatchTower + Full Open-Source Stack + Auto-Configure Connectors + Print 1 Master API Key"
+      echo "  --native           Install WatchTower as native Linux systemd service in /opt/csi-watchtower"
       exit 0
       ;;
   esac
@@ -29,9 +37,9 @@ gen_hex() {
   python3 -c "import secrets; print(secrets.token_hex($1))" 2>/dev/null || openssl rand -hex "$1"
 }
 
-echo "================================================================"
-echo "  CSI WatchTower Server Installer (MIT Open-Source)"
-echo "================================================================"
+echo "========================================================================="
+echo "  CSI WatchTower v2.0.0 — Linux Server Installer (100% MIT Open-Source)"
+echo "========================================================================="
 
 cd "$REPO_DIR"
 if [ ! -f .env ]; then
@@ -41,27 +49,26 @@ if [ ! -f .env ]; then
   sed -i "s|^WATCHTOWER_SECRET=.*|WATCHTOWER_SECRET=$SECRET|" .env
   sed -i "s|^WATCHTOWER_AGENT_KEY=.*|WATCHTOWER_AGENT_KEY=$AGENT_KEY|" .env
   chmod 600 .env
-  echo "[+] Created .env with auto-generated WATCHTOWER_SECRET and WATCHTOWER_AGENT_KEY"
+  echo "[+] Generated .env with Master Agent API Key: $AGENT_KEY"
 else
   echo "[*] Using existing .env"
 fi
 
 if [ "$MODE" = "docker" ]; then
   if ! command -v docker >/dev/null 2>&1; then
-    echo "ERROR: Docker is not installed. Install Docker or re-run with --native"
+    echo "ERROR: Docker is not installed. Install Docker (https://get.docker.com) or run: sudo $0 --native"
     exit 1
   fi
   mkdir -p data
-  echo "[+] Building and starting CSI WatchTower container..."
-  docker compose up -d --build
-
   if [ "$WITH_STACK" -eq 1 ]; then
-    echo "[+] Starting Supported Open-Source Core Stack (AdGuard, MeshCentral, NetAlertX, ActivityWatch, Uptime Kuma, Ollama)..."
-    docker compose -f stack/docker-compose.stack.yml --profile core up -d
+    echo "[+] Deploying Supported Open-Source Stack (AdGuard, MeshCentral, NetAlertX, ActivityWatch, Uptime Kuma, Ollama, GLPI, Kimai)..."
+    docker compose -f stack/docker-compose.stack.yml --profile core --profile cmdb --profile timesheets up -d
   fi
+  echo "[+] Building & starting CSI WatchTower Server..."
+  docker compose up -d --build
 else
   if [ "$(id -u)" -ne 0 ]; then
-    echo "ERROR: --native mode requires sudo/root (sudo ./install-server.sh --native)"
+    echo "ERROR: --native mode requires sudo: sudo $0 --native"
     exit 1
   fi
   INSTALL_DIR="/opt/csi-watchtower"
@@ -90,17 +97,14 @@ WantedBy=multi-user.target
 EOF
   systemctl daemon-reload
   systemctl enable --now csi-watchtower
-  systemctl --no-pager status csi-watchtower | head -n 10
 fi
 
-LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
-LAN_IP="${LAN_IP:-127.0.0.1}"
-echo ""
-echo "================================================================"
-echo "  CSI WatchTower is LIVE!"
-echo "  Web Console:  http://${LAN_IP}:${PORT}"
-echo "  Next Steps:"
-echo "    1. Open Tab 6 (Policies, Connectors & Rollout)"
-echo "    2. Configure your open-source connectors (AdGuard, Wazuh, MeshCentral, etc.)"
-echo "    3. Copy the 1-line Windows / Linux / macOS Client Agent install command!"
-echo "================================================================"
+# Auto-wire detected open-source containers & print Master API Key + 1-Line Client Commands
+WATCHTOWER_PORT="$PORT" python3 "$REPO_DIR/stack/bootstrap_stack.py"
+
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+  echo ""
+  echo "[!] UFW firewall is active. Allow your office LAN subnet (e.g. 192.168.1.0/24):"
+  echo "    sudo ufw allow from 192.168.1.0/24 to any port ${PORT} proto tcp"
+  echo "    sudo ufw allow from 192.168.1.0/24 to any port 53 proto udp && sudo ufw allow from 192.168.1.0/24 to any port 8093 proto tcp"
+fi

@@ -55,11 +55,16 @@ def build_linux_deb(
     server_url: str,
     agent_key: str,
     agent_py_bytes: bytes,
-    version: str = "1.2.0",
+    version: str = "2.0.0",
     include_aw: bool = False,
+    bundle: dict | None = None,
 ) -> bytes:
-    """Pure-Python builder for a valid Ubuntu/Debian .deb package pre-baked with Server URL & Key."""
+    """Pure-Python builder for a valid Ubuntu/Debian .deb package pre-baked with Server URL, Key & optional Full Companion Bundle."""
     srv = server_url.rstrip("/")
+    b = bundle or {}
+    waz = b.get("wazuh") or {}
+    mesh = b.get("meshcentral") or {}
+    glpi = b.get("glpi") or {}
 
     agent_env = (
         f"WATCHTOWER_SERVER={srv}\n"
@@ -83,19 +88,70 @@ RestartSec=10
 WantedBy=multi-user.target
 """.encode("utf-8")
 
-    aw_block = ""
-    if include_aw:
-        aw_block = """
-# Optional companion: ActivityWatch Linux bundle
+    companion_blocks = []
+    if waz.get("enabled") and waz.get("manager_host"):
+        whost = waz["manager_host"]
+        companion_blocks.append(f"""
+# Companion 1: Wazuh SIEM Agent (auto-enrolled to {whost})
+if ! [ -f /var/ossec/bin/wazuh-control ] && command -v apt-get >/dev/null 2>&1; then
+  echo "[CSI WatchTower] Installing & enrolling Wazuh SIEM Agent -> {whost} ..."
+  curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import 2>/dev/null || true
+  chmod 644 /usr/share/keyrings/wazuh.gpg 2>/dev/null || true
+  echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" > /etc/apt/sources.list.d/wazuh.list
+  apt-get update -qq >/dev/null 2>&1 || true
+  WAZUH_MANAGER="{whost}" DEBIAN_FRONTEND=noninteractive apt-get install -y -qq wazuh-agent >/dev/null 2>&1 || true
+  systemctl daemon-reload 2>/dev/null || true
+  systemctl enable --now wazuh-agent 2>/dev/null || true
+fi
+""")
+
+    if mesh.get("enabled") and mesh.get("public_url") and mesh.get("mesh_group_id"):
+        murl = mesh["public_url"].rstrip("/")
+        mgid = mesh["mesh_group_id"]
+        companion_blocks.append(f"""
+# Companion 2: MeshCentral Remote Control Agent (auto-joined to device group)
+if ! [ -f /usr/local/mesh_services/meshagent/meshagent ]; then
+  echo "[CSI WatchTower] Installing MeshCentral Agent -> {murl} ..."
+  mkdir -p /tmp/csi-mesh && cd /tmp/csi-mesh
+  curl -fsSLk "{murl}/meshagents?script=1" -o meshinstall.sh 2>/dev/null && \\
+    chmod +x meshinstall.sh && \\
+    ./meshinstall.sh "{murl}" "{mgid}" >/dev/null 2>&1 || true
+  cd / && rm -rf /tmp/csi-mesh
+fi
+""")
+
+    if glpi.get("enabled") and glpi.get("server_url"):
+        gurl = glpi["server_url"].rstrip("/")
+        companion_blocks.append(f"""
+# Companion 3: GLPI Hardware Inventory Agent -> {gurl}
+if ! command -v glpi-agent >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+  echo "[CSI WatchTower] Installing GLPI Agent -> {gurl} ..."
+  GLPI_DEB="$(curl -fsSL https://api.github.com/repos/glpi-project/glpi-agent/releases/latest 2>/dev/null | grep -oE 'https://[^\"]+glpi-agent_[^\"]+_all\\.deb' | head -n 1 || true)"
+  if [ -n "$GLPI_DEB" ]; then
+    curl -fsSL "$GLPI_DEB" -o /tmp/glpi-agent.deb && \\
+      (dpkg -i /tmp/glpi-agent.deb || DEBIAN_FRONTEND=noninteractive apt-get install -y -f -qq) >/dev/null 2>&1 || true
+    rm -f /tmp/glpi-agent.deb
+    mkdir -p /etc/glpi-agent/conf.d
+    echo "server = {gurl}/" > /etc/glpi-agent/conf.d/csi-watchtower.cfg
+    systemctl enable --now glpi-agent 2>/dev/null || true
+  fi
+fi
+""")
+
+    if include_aw or (b.get("activitywatch") or {}).get("enabled"):
+        companion_blocks.append("""
+# Companion 4: ActivityWatch Staff Activity Tracker
 if ! command -v aw-qt >/dev/null 2>&1 && ! [ -d /opt/activitywatch ]; then
-  echo "[CSI WatchTower] Downloading ActivityWatch companion..."
+  echo "[CSI WatchTower] Installing ActivityWatch companion..."
   AW_URL="$(curl -fsSL https://api.github.com/repos/ActivityWatch/activitywatch/releases/latest 2>/dev/null | grep -oE 'https://[^\"]+linux-x86_64\\.zip' | head -n 1 || true)"
   if [ -n "$AW_URL" ]; then
     mkdir -p /opt/activitywatch
     curl -fsSL "$AW_URL" -o /tmp/aw.zip && python3 -m zipfile -e /tmp/aw.zip /opt/activitywatch && rm -f /tmp/aw.zip || true
   fi
 fi
-"""
+""")
+
+    aw_block = "\n".join(companion_blocks)
 
     postinst = f"""#!/bin/sh
 set -e
@@ -182,16 +238,78 @@ exit 0
     )
 
 
-def build_windows_bat(server_url: str, agent_key: str, include_aw: bool = False) -> str:
-    """1-click double-clickable Windows .bat setup using bulletproof UTF-16LE EncodedCommand."""
+def build_windows_bat(
+    server_url: str,
+    agent_key: str,
+    include_aw: bool = False,
+    bundle: dict | None = None,
+) -> str:
+    """1-click double-clickable Windows .bat setup using bulletproof UTF-16LE EncodedCommand + Full Companion Bundle."""
     srv = server_url.rstrip("/")
     dl_url = f"{srv}/api/agent/download/watchtower_bridge.py?key={agent_key}"
-    aw_step = """
-Write-Host "[4/5] Installing ActivityWatch companion via winget..." -ForegroundColor Cyan
+    b = bundle or {}
+    waz = b.get("wazuh") or {}
+    mesh = b.get("meshcentral") or {}
+    glpi = b.get("glpi") or {}
+
+    extra_steps = []
+    if waz.get("enabled") and waz.get("manager_host"):
+        whost = waz["manager_host"]
+        extra_steps.append(f"""
+Write-Host "[Companion] Installing & enrolling Wazuh SIEM Agent -> {whost} ..." -ForegroundColor Cyan
+try {{
+    if (-not (Get-Service WazuhSvc -ErrorAction SilentlyContinue)) {{
+        $WazMsi = "$env:TEMP\\wazuh-agent.msi"
+        Invoke-WebRequest -Uri "https://packages.wazuh.com/4.x/windows/wazuh-agent-4.14.0-1.msi" -OutFile $WazMsi -UseBasicParsing
+        Start-Process msiexec.exe -Wait -ArgumentList "/i `"$WazMsi`" /q WAZUH_MANAGER=`"{whost}`""
+        Start-Service WazuhSvc -ErrorAction SilentlyContinue
+        Remove-Item $WazMsi -Force -ErrorAction SilentlyContinue
+    }}
+}} catch {{ Write-Host "  (Wazuh agent install skipped: $_)" -ForegroundColor Yellow }}
+""")
+
+    if mesh.get("enabled") and mesh.get("public_url") and mesh.get("mesh_group_id"):
+        murl = mesh["public_url"].rstrip("/")
+        mgid = mesh["mesh_group_id"]
+        extra_steps.append(f"""
+Write-Host "[Companion] Installing MeshCentral Agent -> {murl} ..." -ForegroundColor Cyan
+try {{
+    if (-not (Get-Service "Mesh Agent" -ErrorAction SilentlyContinue)) {{
+        $MeshExe = "$env:TEMP\\meshagent64.exe"
+        Invoke-WebRequest -Uri "{murl}/meshagents?id=4&meshid={mgid}&installflags=0" -OutFile $MeshExe -UseBasicParsing
+        Start-Process -FilePath $MeshExe -Wait -ArgumentList "-fullinstall"
+        Remove-Item $MeshExe -Force -ErrorAction SilentlyContinue
+    }}
+}} catch {{ Write-Host "  (MeshAgent install skipped: $_)" -ForegroundColor Yellow }}
+""")
+
+    if glpi.get("enabled") and glpi.get("server_url"):
+        gurl = glpi["server_url"].rstrip("/")
+        extra_steps.append(f"""
+Write-Host "[Companion] Installing GLPI Hardware Inventory Agent -> {gurl} ..." -ForegroundColor Cyan
+try {{
+    if (-not (Get-Service glpi-agent -ErrorAction SilentlyContinue)) {{
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/glpi-project/glpi-agent/releases/latest"
+        $msiUrl = ($rel.assets | Where-Object {{ $_.name -match "x64\\.msi$" }} | Select-Object -First 1).browser_download_url
+        if ($msiUrl) {{
+            $GlpiMsi = "$env:TEMP\\glpi-agent.msi"
+            Invoke-WebRequest -Uri $msiUrl -OutFile $GlpiMsi -UseBasicParsing
+            Start-Process msiexec.exe -Wait -ArgumentList "/i `"$GlpiMsi`" /quiet RUNNOW=1 SERVER=`"{gurl}/`""
+            Remove-Item $GlpiMsi -Force -ErrorAction SilentlyContinue
+        }}
+    }}
+}} catch {{ Write-Host "  (GLPI agent install skipped: $_)" -ForegroundColor Yellow }}
+""")
+
+    if include_aw or (b.get("activitywatch") or {}).get("enabled"):
+        extra_steps.append("""
+Write-Host "[Companion] Installing ActivityWatch via winget..." -ForegroundColor Cyan
 try {
     winget install --id ActivityWatch.ActivityWatch -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
 } catch {}
-""" if include_aw else ""
+""")
+
+    aw_step = "\n".join(extra_steps)
 
     ps_script = f"""$ErrorActionPreference = "Stop"
 $InstallDir = "C:\\ProgramData\\CSI-WatchTower-Agent"

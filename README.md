@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688.svg)](https://fastapi.tiangolo.com/)
-[![Release](https://img.shields.io/badge/Release-v1.2.0-22c55e.svg)](https://github.com/cyberspaceinfocom/csi-watchtower/releases)
+[![Release](https://img.shields.io/badge/Release-v2.0.0-22c55e.svg)](https://github.com/cyberspaceinfocom/csi-watchtower/releases)
 
 **100% Free & Open-Source (MIT) Unified Staff Activity Monitoring, Endpoint Hardware/App RMM, MeshCentral Remote Control, AdGuard Home DNS Policy, Office LAN Rogue Detection, USB/File DLP & Wazuh SIEM Command Center** — built by **Cyber Space Infocom**.
 
@@ -36,43 +36,39 @@ Instead of reinventing enterprise open-source engines from scratch, **CSI WatchT
 
 ---
 
-## 1-Command Server Installation
+## 1-Command Linux Server Setup → Single Master API Key
 
-### Option A — Automated Installer (Docker or Native `systemd`)
+> **Server OS:** Linux (Ubuntu / Debian / RHEL). **Client PCs:** Windows 10/11, Ubuntu/Debian Linux, and macOS.
+
+### Automated Linux Installer (Installs Everything + Auto-Wires All Apps + Prints 1 API Key)
 ```bash
 git clone https://github.com/cyberspaceinfocom/csi-watchtower.git
 cd csi-watchtower
 chmod +x install-server.sh
 
-# Deploy CSI WatchTower Server (Docker):
+# Full Stack (WatchTower + AdGuard, MeshCentral, NetAlertX, ActivityWatch, GLPI, Kimai, Uptime Kuma, Ollama + Auto-Wire):
+./install-server.sh --all
+
+# WatchTower Server Only (Docker):
 ./install-server.sh
 
-# Deploy CSI WatchTower + Core Open-Source Stack (AdGuard, MeshCentral, NetAlertX, ActivityWatch, Uptime Kuma, Ollama):
-./install-server.sh --with-stack
-
-# Or deploy natively on Linux without Docker (systemd service):
+# Native Linux systemd (without Docker):
 sudo ./install-server.sh --native
 ```
-
-### Option B — Docker Compose Directly
-```bash
-cp .env.example .env
-docker compose up -d --build
-```
-Open **http://\<your-server-ip\>:8092**, configure your stack connectors in **Tab 6**, and copy the 1-line client installer!
+At completion, `stack/bootstrap_stack.py` automatically configures AdGuard Home, creates the MeshCentral Device Group, enables GLPI Native Inventory, wires NetAlertX/Wazuh connectors, and prints your **Single Master API Key (`wt_...`)** + copy-paste **1-Line Full-Bundle Client Rollout Commands** right in the terminal!
 
 ---
 
-## 1-Click Zero-Config Client Agent Installers (Windows, Linux & macOS)
+## 1-Key Full-Bundle Client Auto-Installer (Windows, Linux & macOS)
 
-Open **CSI WatchTower → Tab 6 (`Policies, Connectors & Rollout`)** from any office PC and download a **pre-configured 1-click installer** (your Server URL & Agent Key are already baked inside — zero typing required!):
+Open **CSI WatchTower → Tab 6 (`Policies & Rollout`)** from any office PC and download a **pre-configured 1-click Full-Bundle installer** (your Server URL, Master API Key & all active companion servers are already baked inside — zero typing required!):
 
-- **🐧 Ubuntu / Debian Linux:** Download **`csi-watchtower-agent_1.2.0_all.deb`** → double-click in Software Center (or `sudo apt install ./csi-watchtower-agent*.deb`)!
-- **🪟 Windows 10 / 11:** Download **`CSI-WatchTower-Agent-Setup.bat`** → double-click (auto-prompts UAC Admin, auto-installs Python via `winget` if missing, registers permanent Scheduled Task & starts immediately)!
-- **🍎 macOS:** Download **`CSI-WatchTower-Agent-Setup.command`** → double-click in Finder (registers LaunchAgent & starts immediately)!
-- **➕ Optional ActivityWatch Companion:** Check **"Also auto-install ActivityWatch"** in Tab 6 to bundle ActivityWatch into the 1-click installer automatically.
+- **⚡ Full Auto-Bundle (Default ON):** Automatically installs & connects **CSI WatchTower Bridge Agent + Wazuh SIEM Agent + MeshCentral Remote Agent + GLPI Inventory Agent + ActivityWatch** in one shot!
+- **🐧 Ubuntu / Debian Linux:** Download **`csi-watchtower-agent_2.0.0_all.deb`** → double-click in Software Center (or `sudo apt install ./csi-watchtower-agent*.deb`)!
+- **🪟 Windows 10 / 11:** Download **`CSI-WatchTower-Agent-Setup.bat`** → double-click (auto-UAC Admin, auto-Python via `winget`, installs all agents & permanent Scheduled Task)!
+- **🍎 macOS:** Download **`CSI-WatchTower-Agent-Setup.command`** → double-click in Finder!
 
-Prefer terminal 1-liners? Tab 6 also provides copy-paste commands:
+Prefer terminal 1-liners? Tab 6 also provides pre-filled commands:
 
 - **Linux (`systemd` service):**
   ```bash
