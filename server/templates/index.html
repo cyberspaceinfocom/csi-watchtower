@@ -1,0 +1,2014 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CSI WatchTower — Staff Activity, Endpoint RMM, Network & SIEM Command Center</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0b1120;
+  --bg-elev: #111a2e;
+  --bg-card: #152038;
+  --bg-hover: #1c2a48;
+  --border: #243454;
+  --text: #e6eefc;
+  --text-muted: #93a6c8;
+  --accent: #38bdf8;
+  --accent-strong: #0284c7;
+  --green: #22c55e;
+  --green-bg: rgba(34, 197, 94, 0.14);
+  --amber: #f59e0b;
+  --amber-bg: rgba(245, 158, 11, 0.14);
+  --red: #ef4444;
+  --red-bg: rgba(239, 68, 68, 0.14);
+  --purple: #a855f7;
+  --purple-bg: rgba(168, 85, 247, 0.14);
+  --shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  --radius: 12px;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f1f5f9;
+  --bg-elev: #ffffff;
+  --bg-card: #ffffff;
+  --bg-hover: #f8fafc;
+  --border: #d7e0ec;
+  --text: #0f172a;
+  --text-muted: #475569;
+  --accent: #0284c7;
+  --accent-strong: #0369a1;
+  --green: #15803d;
+  --green-bg: rgba(21, 128, 61, 0.12);
+  --amber: #b45309;
+  --amber-bg: rgba(180, 83, 9, 0.12);
+  --red: #dc2626;
+  --red-bg: rgba(220, 38, 38, 0.12);
+  --purple: #7e22ce;
+  --purple-bg: rgba(126, 34, 206, 0.12);
+  --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-x: hidden;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Header */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brand-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  box-shadow: 0 4px 12px rgba(14, 165, 233, 0.35);
+  flex-shrink: 0;
+}
+.brand-title {
+  font-size: 17px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brand-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Nav Tabs */
+.nav-tabs {
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+  padding: 0 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.nav-tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  padding: 12px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.nav-tab:hover { color: var(--text); background: var(--bg-hover); }
+.nav-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+/* Layout */
+.container {
+  max-width: 1520px;
+  margin: 0 auto;
+  padding: 18px 20px 44px;
+}
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.section-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.muted { color: var(--text-muted); }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+
+/* Cards & Grids */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.kpi-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+}
+.kpi-label {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+.kpi-value {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.kpi-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 5px;
+}
+
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow);
+}
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+@media (max-width: 980px) {
+  .grid-2 { grid-template-columns: 1fr; }
+}
+
+/* Stack Health Cards */
+.stack-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 10px;
+}
+.stack-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.stack-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.stack-name { font-weight: 700; font-size: 13.5px; }
+.stack-meta { font-size: 12px; color: var(--text-muted); min-height: 17px; }
+.stack-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: 12px;
+}
+
+/* Badges & Pills */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.b-green { background: var(--green-bg); color: var(--green); }
+.b-amber { background: var(--amber-bg); color: var(--amber); }
+.b-red { background: var(--red-bg); color: var(--red); }
+.b-purple { background: var(--purple-bg); color: var(--purple); }
+.b-blue { background: rgba(56, 189, 248, 0.14); color: var(--accent); }
+.b-muted { background: rgba(148, 163, 184, 0.16); color: var(--text-muted); }
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.dot-green { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.dot-red { background: var(--red); }
+.dot-amber { background: var(--amber); }
+
+/* Buttons & Inputs */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--bg-hover); border-color: var(--accent); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn-primary {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #fff;
+}
+.btn-primary:hover { background: var(--accent); border-color: var(--accent); color: #0b1120; }
+.btn-danger {
+  background: var(--red-bg);
+  border-color: rgba(239, 68, 68, 0.4);
+  color: var(--red);
+}
+.btn-success {
+  background: var(--green-bg);
+  border-color: rgba(34, 197, 94, 0.4);
+  color: var(--green);
+}
+.btn-sm { padding: 4px 9px; font-size: 12px; }
+
+input[type="text"], input[type="password"], input[type="number"], input[type="date"], input[type="time"], select, textarea {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  max-width: 100%;
+}
+select { padding-right: 30px; white-space: nowrap; text-overflow: ellipsis; height: 35px; }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+textarea { width: 100%; resize: vertical; font-family: var(--mono); font-size: 12.5px; }
+
+.form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.form-row label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.inline-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Tables */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+th, td {
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+th {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-muted);
+  font-weight: 700;
+  white-space: nowrap;
+}
+tr:hover td { background: var(--bg-hover); }
+
+/* Progress Bars */
+.bar-wrap {
+  width: 84px;
+  height: 7px;
+  background: var(--bg);
+  border-radius: 99px;
+  overflow: hidden;
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.bar-fill { height: 100%; border-radius: 99px; }
+
+/* Hourly Chart */
+.hourly-chart {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 4px;
+  height: 150px;
+  align-items: end;
+  padding: 12px 4px 4px;
+}
+.hour-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.hour-stack {
+  width: 100%;
+  max-width: 24px;
+  display: flex;
+  flex-direction: column-reverse;
+  border-radius: 4px 4px 0 0;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.1);
+}
+.hour-lbl { font-size: 10px; color: var(--text-muted); }
+
+/* AdGuard Chips & Toggles */
+.toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.toggle-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 10px 0;
+}
+.svc-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.15s;
+}
+.svc-chip.blocked {
+  background: var(--red-bg);
+  border-color: var(--red);
+  color: var(--red);
+}
+
+/* Native agent pills */
+.na-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.na-pill {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+/* Code box */
+.code-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 240px;
+  overflow: auto;
+}
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.72);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  z-index: 90;
+}
+.modal-backdrop.open { display: flex; }
+.modal {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  max-width: 920px;
+  width: 100%;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.modal-head {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.modal-body {
+  padding: 16px 18px;
+  overflow-y: auto;
+}
+
+/* Screenshot gallery */
+.ss-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.ss-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.ss-card img {
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+  display: block;
+  background: #000;
+}
+.ss-meta { padding: 8px 10px; font-size: 12px; }
+
+/* Toast */
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 120;
+  background: var(--bg-card);
+  border: 1px solid var(--accent);
+  color: var(--text);
+  padding: 10px 16px;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.2s, transform 0.2s;
+  pointer-events: none;
+  max-width: 420px;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+.toast.err { border-color: var(--red); color: var(--red); }
+
+.empty-state {
+  text-align: center;
+  padding: 28px 14px;
+  color: var(--text-muted);
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-logo" aria-hidden="true">🛡️</div>
+    <div>
+      <div class="brand-title">
+        CSI WatchTower
+        <span class="badge b-blue" id="appVersionBadge">v1.0.0</span>
+        <span class="badge b-green" id="liveBadge"><span class="dot dot-green"></span> Live</span>
+      </div>
+      <div class="brand-sub">Unified Staff Activity, Endpoint RMM, Office Network, AdGuard DNS, USB/File DLP &amp; Wazuh SIEM</div>
+    </div>
+  </div>
+  <div class="top-actions">
+    <label class="btn btn-sm" style="cursor:pointer;">
+      <input type="checkbox" id="autoRefreshChk" checked style="margin:0;" /> Auto 30s
+    </label>
+    <button class="btn btn-sm" id="btnRefreshNow" type="button">🔄 Refresh</button>
+    <button class="btn btn-sm" id="btnThemeToggle" type="button">☀️ Light</button>
+    <button class="btn btn-sm btn-danger" id="btnLogout" type="button" style="display:none;">🚪 Logout</button>
+  </div>
+</header>
+
+<nav class="nav-tabs" role="tablist">
+  <button class="nav-tab active" data-tab="overview" type="button">📊 Command Center</button>
+  <button class="nav-tab" data-tab="activity" type="button">👥 Staff Activity &amp; Attendance</button>
+  <button class="nav-tab" data-tab="endpoints" type="button">💻 Endpoints, Hardware &amp; Remote</button>
+  <button class="nav-tab" data-tab="network" type="button">🌐 Office Network &amp; AdGuard DNS</button>
+  <button class="nav-tab" data-tab="security" type="button">🛡️ Wazuh SIEM &amp; USB/File DLP</button>
+  <button class="nav-tab" data-tab="settings" type="button">⚙️ Policies, Connectors &amp; Rollout</button>
+</nav>
+
+<main class="container">
+
+  <!-- TAB 1: COMMAND CENTER -->
+  <section class="tab-panel active" id="tab-overview">
+    <div class="kpi-grid" id="kpiGrid">
+      <div class="kpi-card"><div class="kpi-label">Online PCs</div><div class="kpi-value" id="kpiEndpoints">-</div><div class="kpi-sub" id="kpiEndpointsSub">Managed endpoints</div></div>
+      <div class="kpi-card"><div class="kpi-label">Staff Active Today</div><div class="kpi-value" id="kpiStaff">-</div><div class="kpi-sub" id="kpiProdSub">Avg productivity: -</div></div>
+      <div class="kpi-card"><div class="kpi-label">Unack DLP / Tamper</div><div class="kpi-value" id="kpiDlp">-</div><div class="kpi-sub">USB, File, App &amp; Agent</div></div>
+      <div class="kpi-card"><div class="kpi-label">Wazuh SIEM Alerts</div><div class="kpi-value" id="kpiWazuh">-</div><div class="kpi-sub">Recent rule hits</div></div>
+      <div class="kpi-card"><div class="kpi-label">Office LAN Devices</div><div class="kpi-value" id="kpiLan">-</div><div class="kpi-sub" id="kpiRogueSub">Rogue untrusted: -</div></div>
+      <div class="kpi-card"><div class="kpi-label">Hardware Warnings</div><div class="kpi-value" id="kpiHw">-</div><div class="kpi-sub">CPU/Disk/SMART alerts</div></div>
+      <div class="kpi-card"><div class="kpi-label">AdGuard DNS Blocked</div><div class="kpi-value" id="kpiAdguard">-</div><div class="kpi-sub">Filtered office queries</div></div>
+      <div class="kpi-card"><div class="kpi-label">Stack Services</div><div class="kpi-value" id="kpiStack">-</div><div class="kpi-sub">Connected OSS servers</div></div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">🔌 Open-Source Stack Health (Upper-Layer Orchestrator)</h2>
+        <button class="btn btn-sm" type="button" data-goto-tab="settings">⚙️ Configure Connectors</button>
+      </div>
+      <div class="stack-grid" id="stackHealthGrid">
+        <div class="empty-state">Loading stack status...</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">⚡ Unified Correlated Security &amp; Activity Feed</h2>
+        <span class="muted" style="font-size:12px;">Combines WatchTower DLP/Tamper + Wazuh SIEM alerts in real time</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Source</th>
+              <th>Severity</th>
+              <th>Target</th>
+              <th>Event Summary</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="unifiedFeedBody">
+            <tr><td colspan="6" class="empty-state">Loading feed...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: STAFF ACTIVITY & ATTENDANCE -->
+  <section class="tab-panel" id="tab-activity">
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">👥 Daily Staff Attendance &amp; Productivity</h2>
+        <div class="inline-controls">
+          <input type="date" id="actDateInput" />
+          <button class="btn btn-sm" id="btnLoadActivity" type="button">🔄 Load Day</button>
+          <button class="btn btn-sm" id="btnExportCsv" type="button">📥 Export CSV</button>
+          <button class="btn btn-sm btn-primary" id="btnOpenScreenshots" type="button">📸 Evidence Screenshots</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Staff User</th>
+              <th>PC / Endpoint</th>
+              <th>First Active (IN)</th>
+              <th>Last Active (OUT)</th>
+              <th>Active</th>
+              <th>Productive</th>
+              <th>Unproductive</th>
+              <th>Idle</th>
+              <th>Productivity %</th>
+              <th>Top App</th>
+            </tr>
+          </thead>
+          <tbody id="staffTableBody">
+            <tr><td colspan="10" class="empty-state">Loading activity...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">⏱️ 24-Hour Office Activity Timeline</h2>
+        <div class="inline-controls" style="font-size:12px;">
+          <span class="badge b-green">Productive</span>
+          <span class="badge b-blue">Neutral</span>
+          <span class="badge b-red">Unproductive</span>
+          <span class="badge b-muted">Idle</span>
+        </div>
+      </div>
+      <div class="hourly-chart" id="hourlyChart"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 class="section-title" style="margin-bottom:10px;">🖥️ Top Applications</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Application</th><th>Category</th><th>Duration</th></tr></thead>
+            <tbody id="topAppsBody"><tr><td colspan="3" class="empty-state">No data</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <h3 class="section-title" style="margin-bottom:10px;">🌍 Top Websites &amp; Domains</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Domain</th><th>Category</th><th>Duration</th></tr></thead>
+            <tbody id="topDomainsBody"><tr><td colspan="3" class="empty-state">No data</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: ENDPOINTS, HARDWARE & REMOTE -->
+  <section class="tab-panel" id="tab-endpoints">
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">💻 Managed Office PCs, Hardware Telemetry &amp; Remote Control</h2>
+        <div class="inline-controls">
+          <input type="text" id="epSearchInput" placeholder="Filter hostname, user, IP..." />
+          <button class="btn btn-sm" id="btnRefreshEndpoints" type="button">🔄 Refresh</button>
+          <button class="btn btn-sm btn-primary" type="button" data-goto-tab="settings">➕ Rollout Client Agent</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Endpoint</th>
+              <th>OS &amp; User</th>
+              <th>CPU / RAM / Disk</th>
+              <th>Health</th>
+              <th>Native Agents (Tamper Watch)</th>
+              <th>Apps</th>
+              <th>Last Seen</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="endpointsBody">
+            <tr><td colspan="8" class="empty-state">Loading endpoints...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: OFFICE NETWORK & ADGUARD DNS -->
+  <section class="tab-panel" id="tab-network">
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">🛡️ AdGuard Home — Office DNS &amp; Website Category Control</h2>
+        <div class="inline-controls">
+          <span id="agStatusBadge" class="badge b-muted">Checking...</span>
+          <button class="btn btn-sm" id="btnRefreshNetwork" type="button">🔄 Refresh</button>
+        </div>
+      </div>
+      <div class="kpi-grid" id="agStatsStrip">
+        <div class="kpi-card"><div class="kpi-label">Total DNS Queries</div><div class="kpi-value" id="agTotalQ">-</div></div>
+        <div class="kpi-card"><div class="kpi-label">Blocked Queries</div><div class="kpi-value" id="agBlockedQ">-</div></div>
+        <div class="kpi-card"><div class="kpi-label">Block Ratio</div><div class="kpi-value" id="agBlockedPct">-</div></div>
+        <div class="kpi-card"><div class="kpi-label">Avg DNS Latency</div><div class="kpi-value" id="agLatency">-</div></div>
+      </div>
+
+      <div class="toggle-grid" id="agPolicyToggles">
+        <div class="toggle-card">
+          <div><strong>DNS Filtering</strong><div class="muted" style="font-size:11.5px;">Master AdGuard protection</div></div>
+          <button class="btn btn-sm" data-ag-toggle="protection" id="btnAgProtection" type="button">-</button>
+        </div>
+        <div class="toggle-card">
+          <div><strong>SafeSearch</strong><div class="muted" style="font-size:11.5px;">Google / Bing / YouTube</div></div>
+          <button class="btn btn-sm" data-ag-toggle="safesearch" id="btnAgSafeSearch" type="button">-</button>
+        </div>
+        <div class="toggle-card">
+          <div><strong>Safe Browsing</strong><div class="muted" style="font-size:11.5px;">Phishing &amp; malware block</div></div>
+          <button class="btn btn-sm" data-ag-toggle="safebrowsing" id="btnAgSafeBrowsing" type="button">-</button>
+        </div>
+        <div class="toggle-card">
+          <div><strong>Adult / Parental</strong><div class="muted" style="font-size:11.5px;">Block NSFW domains</div></div>
+          <button class="btn btn-sm" data-ag-toggle="parental" id="btnAgParental" type="button">-</button>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;">
+        <div class="section-head" style="margin-bottom:6px;">
+          <strong style="font-size:13px;">🚫 1-Click Social Media / Streaming Service Blocking (Click to mark blocked, then Apply)</strong>
+          <button class="btn btn-sm btn-primary" id="btnApplyBlockedSvcs" type="button">💾 Apply Blocked Services</button>
+        </div>
+        <div class="chip-list" id="agServiceChips"></div>
+      </div>
+
+      <div style="margin-top:16px;">
+        <h3 class="section-title" style="font-size:14px;margin-bottom:8px;">📜 Recent Live Office DNS Queries</h3>
+        <div class="table-wrap" style="max-height:260px;overflow:auto;">
+          <table>
+            <thead><tr><th>Time</th><th>Client IP</th><th>Domain</th><th>Type</th><th>Status</th><th>Latency</th></tr></thead>
+            <tbody id="agQueryLogBody"><tr><td colspan="6" class="empty-state">No recent DNS queries yet (point office router/PCs DNS to AdGuard Home)</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">📡 Office LAN Devices &amp; Rogue Device Detection</h2>
+        <div class="inline-controls">
+          <span class="badge b-blue" id="lanSourceBadge">Source: -</span>
+          <select id="lanFilterSelect">
+            <option value="all">All Devices</option>
+            <option value="rogue">Rogue / Untrusted Only</option>
+            <option value="trusted">Trusted Only</option>
+            <option value="online">Online Only</option>
+          </select>
+        </div>
+      </div>
+      <div id="lanNoteBox" class="muted" style="font-size:12px;margin-bottom:8px;"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>IP Address</th>
+              <th>MAC Address</th>
+              <th>Hostname</th>
+              <th>Vendor</th>
+              <th>Trust</th>
+              <th>Last Seen</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="lanDevicesBody">
+            <tr><td colspan="8" class="empty-state">Loading LAN devices...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: WAZUH SIEM & USB/FILE DLP -->
+  <section class="tab-panel" id="tab-security">
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">🔌 WatchTower USB, File, App &amp; Native-Agent Tamper DLP Events</h2>
+        <div class="inline-controls">
+          <select id="dlpSevFilter">
+            <option value="all">All Severities</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <button class="btn btn-sm" id="btnRefreshSecurity" type="button">🔄 Refresh</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Severity</th>
+              <th>Event Type</th>
+              <th>Endpoint / User</th>
+              <th>Summary</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="dlpEventsBody">
+            <tr><td colspan="6" class="empty-state">Loading DLP events...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">🛡️ Wazuh SIEM — Live Agents &amp; Threat Alerts</h2>
+        <span class="badge b-muted" id="wazuhStatusBadge">Checking...</span>
+      </div>
+      <div id="wazuhErrorNote" class="muted" style="font-size:12.5px;margin-bottom:10px;"></div>
+      <div class="grid-2">
+        <div>
+          <h3 class="section-title" style="font-size:14px;margin-bottom:8px;">Wazuh Agents</h3>
+          <div class="table-wrap" style="max-height:300px;overflow:auto;">
+            <table>
+              <thead><tr><th>ID</th><th>Name</th><th>IP</th><th>OS</th><th>Status</th></tr></thead>
+              <tbody id="wazuhAgentsBody"><tr><td colspan="5" class="empty-state">No Wazuh agents</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h3 class="section-title" style="font-size:14px;margin-bottom:8px;">Recent Wazuh Alerts</h3>
+          <div class="table-wrap" style="max-height:300px;overflow:auto;">
+            <table>
+              <thead><tr><th>Time</th><th>Lvl</th><th>Agent</th><th>Alert</th><th>AI</th></tr></thead>
+              <tbody id="wazuhAlertsBody"><tr><td colspan="5" class="empty-state">No Wazuh alerts</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 6: POLICIES, CONNECTORS & AGENT ROLLOUT -->
+  <section class="tab-panel" id="tab-settings">
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">🚀 1-Click Upper-Layer Client Bridge Agent Rollout</h2>
+        <div class="inline-controls">
+          <span class="muted" style="font-size:12px;">Agent Key:</span>
+          <code class="mono" id="agentKeyDisplay" style="background:var(--bg);padding:4px 8px;border-radius:6px;border:1px solid var(--border);">-</code>
+          <button class="btn btn-sm" id="btnCopyAgentKey" type="button">📋 Copy Key</button>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:0;font-size:12.5px;">
+        Install this thin Upper-Layer Agent on staff Windows, Linux, or macOS PCs. It reads local ActivityWatch buckets, checks native agents (Wazuh, MeshAgent, GLPI), streams hardware/SMART/installed-app telemetry, and enforces USB/File DLP policies.
+      </p>
+      <div class="inline-controls" style="margin-bottom:8px;">
+        <button class="btn btn-sm btn-primary" id="btnScriptLinux" type="button">🐧 Linux / macOS (.sh)</button>
+        <button class="btn btn-sm" id="btnScriptWindows" type="button">🪟 Windows PowerShell (.ps1)</button>
+        <button class="btn btn-sm" id="btnCopyScript" type="button">📋 Copy Script</button>
+      </div>
+      <pre class="code-box" id="onboardingScriptBox">Loading onboarding script...</pre>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2 class="section-title" style="margin-bottom:12px;">📋 Default Endpoint Monitoring &amp; DLP Policy</h2>
+        <div class="grid-2" style="gap:10px;">
+          <div class="form-row"><label for="polWorkStart">Work Hours Start</label><input type="time" id="polWorkStart" value="09:30" /></div>
+          <div class="form-row"><label for="polWorkEnd">Work Hours End</label><input type="time" id="polWorkEnd" value="19:00" /></div>
+          <div class="form-row">
+            <label for="polUsb">USB Storage Policy</label>
+            <select id="polUsb">
+              <option value="audit">Audit &amp; Alert (Recommended)</option>
+              <option value="allow">Allow Silently</option>
+              <option value="readonly">Read-Only (Enforced by Agent)</option>
+              <option value="block">Block USB Storage</option>
+            </select>
+          </div>
+          <div class="form-row"><label for="polRetention">Screenshot Retention (Days)</label><input type="number" id="polRetention" min="1" max="365" value="14" /></div>
+        </div>
+        <div class="inline-controls" style="margin-bottom:10px;">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input type="checkbox" id="polSsEnabled" /> Enable Periodic WebP Screenshots
+          </label>
+          <span class="muted" style="font-size:12px;">Every</span>
+          <input type="number" id="polSsInterval" min="1" max="120" value="10" style="width:72px;" />
+          <span class="muted" style="font-size:12px;">min</span>
+        </div>
+        <div class="form-row">
+          <label for="polPrivacy">Privacy Exclusion Keywords (comma-separated — skips screenshots automatically)</label>
+          <input type="text" id="polPrivacy" placeholder="password,bank,otp,incognito,keepass" />
+        </div>
+        <div class="form-row">
+          <label for="polWatched">Watched Confidential Folders (one absolute path per line for File DLP)</label>
+          <textarea id="polWatched" rows="3" placeholder="/home/staff/Finance&#10;C:\Company\Confidential"></textarea>
+        </div>
+        <button class="btn btn-primary" id="btnSavePolicy" type="button">💾 Save Policy</button>
+      </div>
+
+      <div class="card">
+        <h2 class="section-title" style="margin-bottom:12px;">🏷️ App &amp; Website Productivity Rules</h2>
+        <div class="inline-controls" style="margin-bottom:10px;">
+          <input type="text" id="rulePattern" placeholder="e.g. vscode, tally, instagram" style="flex:1;min-width:130px;" />
+          <select id="ruleMatchType">
+            <option value="app">App Name</option>
+            <option value="domain">Domain</option>
+            <option value="title">Window Title</option>
+          </select>
+          <select id="ruleCategory">
+            <option value="productive">Productive</option>
+            <option value="neutral">Neutral</option>
+            <option value="unproductive">Unproductive</option>
+          </select>
+          <button class="btn btn-primary btn-sm" id="btnAddRule" type="button">+ Add</button>
+        </div>
+        <div class="table-wrap" style="max-height:290px;overflow:auto;">
+          <table>
+            <thead><tr><th>Pattern</th><th>Match</th><th>Category</th><th></th></tr></thead>
+            <tbody id="appRulesBody"><tr><td colspan="4" class="empty-state">Loading rules...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">🔗 Open-Source Server Connectors (API-Only MIT Integration)</h2>
+        <span class="muted" style="font-size:12px;">Leave password/token blank to keep existing saved secret</span>
+      </div>
+      <div class="grid-3" id="connectorsFormGrid"></div>
+    </div>
+
+    <div class="card">
+      <h2 class="section-title" style="margin-bottom:10px;">📝 Admin Audit Log</h2>
+      <div class="table-wrap" style="max-height:240px;overflow:auto;">
+        <table>
+          <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
+          <tbody id="auditLogBody"><tr><td colspan="5" class="empty-state">Loading audit log...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- 360 ENDPOINT MODAL -->
+<div class="modal-backdrop" id="endpointModal">
+  <div class="modal">
+    <div class="modal-head">
+      <strong id="epModalTitle">Endpoint 360° Inspector</strong>
+      <button class="btn btn-sm" id="btnCloseEpModal" type="button">✕ Close</button>
+    </div>
+    <div class="modal-body" id="epModalBody">Loading...</div>
+  </div>
+</div>
+
+<!-- AI COPILOT MODAL -->
+<div class="modal-backdrop" id="aiModal">
+  <div class="modal" style="max-width:680px;">
+    <div class="modal-head">
+      <strong>🤖 CSI WatchTower AI Copilot (Local Ollama)</strong>
+      <button class="btn btn-sm" id="btnCloseAiModal" type="button">✕ Close</button>
+    </div>
+    <div class="modal-body" id="aiModalBody">Analyzing event...</div>
+  </div>
+</div>
+
+<!-- SCREENSHOTS MODAL -->
+<div class="modal-backdrop" id="ssModal">
+  <div class="modal">
+    <div class="modal-head">
+      <strong>📸 Policy Evidence Screenshots</strong>
+      <button class="btn btn-sm" id="btnCloseSsModal" type="button">✕ Close</button>
+    </div>
+    <div class="modal-body" id="ssModalBody">Loading screenshots...</div>
+  </div>
+</div>
+
+<!-- LOGIN MODAL -->
+<div class="modal-backdrop" id="loginModal">
+  <div class="modal" style="max-width:380px;">
+    <div class="modal-head">
+      <strong>🔐 Sign in to CSI WatchTower</strong>
+    </div>
+    <div class="modal-body">
+      <div class="form-row"><label for="loginUser">Username</label><input type="text" id="loginUser" value="admin" /></div>
+      <div class="form-row"><label for="loginPass">Password</label><input type="password" id="loginPass" placeholder="Enter admin password" /></div>
+      <div id="loginErr" style="color:var(--red);font-size:12.5px;margin-bottom:8px;"></div>
+      <button class="btn btn-primary" id="btnDoLogin" type="button" style="width:100%;justify-content:center;">Sign In</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toastBox" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  const SERVICE_CATALOG = [
+    { id: "youtube", label: "YouTube" },
+    { id: "instagram", label: "Instagram" },
+    { id: "facebook", label: "Facebook" },
+    { id: "tiktok", label: "TikTok" },
+    { id: "netflix", label: "Netflix" },
+    { id: "reddit", label: "Reddit" },
+    { id: "twitch", label: "Twitch" },
+    { id: "steam", label: "Steam" },
+    { id: "whatsapp", label: "WhatsApp" },
+    { id: "telegram", label: "Telegram" },
+    { id: "spotify", label: "Spotify" },
+    { id: "discord", label: "Discord" },
+  ];
+
+  const CONNECTOR_SPECS = [
+    { key: "adguard", title: "🛡️ AdGuard Home (DNS/Web)", fields: [
+      { k: "url", label: "API URL", ph: "http://127.0.0.1:8093" },
+      { k: "username", label: "Username", ph: "admin" },
+      { k: "password", label: "Password", type: "password", ph: "••••" },
+    ]},
+    { key: "wazuh", title: "🔐 Wazuh SIEM", fields: [
+      { k: "manager_url", label: "Manager API URL", ph: "https://127.0.0.1:55000" },
+      { k: "api_user", label: "API User", ph: "wazuh-wui" },
+      { k: "api_password", label: "API Password", type: "password", ph: "••••" },
+      { k: "indexer_url", label: "Indexer URL", ph: "https://127.0.0.1:9200" },
+      { k: "indexer_user", label: "Indexer User", ph: "admin" },
+      { k: "indexer_password", label: "Indexer Password", type: "password", ph: "••••" },
+      { k: "dashboard_url", label: "Dashboard URL", ph: "https://wazuh.example.com" },
+    ]},
+    { key: "meshcentral", title: "🖥️ MeshCentral Remote", fields: [
+      { k: "url", label: "Internal URL", ph: "http://127.0.0.1:8086" },
+      { k: "public_url", label: "Public Browser URL", ph: "https://mesh.example.com" },
+    ]},
+    { key: "netalertx", title: "📡 NetAlertX LAN Scanner", fields: [
+      { k: "url", label: "GraphQL API URL", ph: "http://127.0.0.1:20212" },
+      { k: "ui_url", label: "Web UI URL", ph: "http://127.0.0.1:20211" },
+      { k: "api_token", label: "API Token", type: "password", ph: "optional" },
+    ]},
+    { key: "activitywatch", title: "⏱️ ActivityWatch Server", fields: [
+      { k: "url", label: "Server URL", ph: "http://127.0.0.1:5600" },
+    ]},
+    { key: "glpi", title: "🗂️ GLPI IT Asset CMDB", fields: [
+      { k: "url", label: "GLPI URL", ph: "http://127.0.0.1:8087" },
+      { k: "app_token", label: "App Token", type: "password", ph: "optional" },
+      { k: "user_token", label: "User Token", type: "password", ph: "optional" },
+    ]},
+    { key: "kimai", title: "🗓️ Kimai Timesheets", fields: [
+      { k: "url", label: "Kimai URL", ph: "http://127.0.0.1:8089" },
+      { k: "api_token", label: "API Token", type: "password", ph: "optional" },
+    ]},
+    { key: "uptime_kuma", title: "📈 Uptime Kuma", fields: [
+      { k: "url", label: "Uptime Kuma URL", ph: "http://127.0.0.1:3001" },
+    ]},
+    { key: "ollama", title: "🤖 Ollama Local AI", fields: [
+      { k: "url", label: "Ollama URL", ph: "http://127.0.0.1:11434" },
+      { k: "model", label: "Model", ph: "qwen2.5:latest" },
+    ]},
+    { key: "alerts", title: "📣 Telegram & Webhook Alerts", fields: [
+      { k: "enabled", label: "Enable Push Alerts", type: "checkbox" },
+      { k: "telegram_bot_token", label: "Telegram Bot Token", type: "password", ph: "123456:ABC..." },
+      { k: "telegram_chat_id", label: "Telegram Chat ID", ph: "-100..." },
+      { k: "webhook_url", label: "Webhook URL", ph: "https://hooks.example.com/..." },
+    ]},
+  ];
+
+  const state = {
+    tab: "overview",
+    endpoints: [],
+    lanDevices: [],
+    dlpEvents: [],
+    adguard: null,
+    selectedBlockedServices: new Set(),
+    scriptOs: "linux",
+    refreshTimer: null,
+  };
+
+  function $(id) { return document.getElementById(id); }
+
+  function esc(v) {
+    return String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function extractError(data, fallback) {
+    if (!data) return fallback;
+    if (typeof data.detail === "string") return data.detail;
+    if (Array.isArray(data.detail)) {
+      return data.detail.map(e => `${(e.loc || []).slice(-1)[0] || "field"}: ${e.msg || "invalid"}`).join("; ");
+    }
+    if (typeof data.error === "string") return data.error;
+    if (typeof data.message === "string") return data.message;
+    return fallback;
+  }
+
+  let toastTimer = null;
+  function toast(msg, isErr = false) {
+    const el = $("toastBox");
+    el.textContent = msg;
+    el.className = "toast show" + (isErr ? " err" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = "toast"; }, 3400);
+  }
+
+  function fmtLocalTime(iso) {
+    if (!iso) return "-";
+    try {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return String(iso);
+      return d.toLocaleString(undefined, { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    } catch { return String(iso); }
+  }
+
+  function fmtClock(iso) {
+    if (!iso) return "-";
+    try {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return String(iso);
+      return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    } catch { return String(iso); }
+  }
+
+  function fmtDur(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (s < 60) return `${s}s`;
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  }
+
+  function sevBadge(sev) {
+    const s = String(sev || "low").toLowerCase();
+    if (s === "critical" || s === "high") return `<span class="badge b-red">${esc(s.toUpperCase())}</span>`;
+    if (s === "medium") return `<span class="badge b-amber">${esc(s.toUpperCase())}</span>`;
+    return `<span class="badge b-blue">${esc(s.toUpperCase())}</span>`;
+  }
+
+  function catBadge(cat) {
+    const c = String(cat || "neutral").toLowerCase();
+    if (c === "productive") return `<span class="badge b-green">Productive</span>`;
+    if (c === "unproductive") return `<span class="badge b-red">Unproductive</span>`;
+    if (c === "idle") return `<span class="badge b-muted">Idle</span>`;
+    return `<span class="badge b-blue">Neutral</span>`;
+  }
+
+  function miniBar(pct, warnAt = 80, critAt = 90) {
+    const p = Math.min(100, Math.max(0, Number(pct) || 0));
+    const col = p >= critAt ? "var(--red)" : (p >= warnAt ? "var(--amber)" : "var(--green)");
+    return `<span class="bar-wrap"><span class="bar-fill" style="width:${p}%;background:${col};"></span></span>${p.toFixed(0)}%`;
+  }
+
+  async function api(url, opts = {}) {
+    const res = await fetch(url, {
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+      ...opts,
+    });
+    if (res.status === 401) {
+      $("loginModal").classList.add("open");
+      throw new Error("Authentication required");
+    }
+    const ct = res.headers.get("content-type") || "";
+    const data = ct.includes("application/json") ? await res.json() : await res.text();
+    if (!res.ok) {
+      throw new Error(typeof data === "string" ? data : extractError(data, `HTTP ${res.status}`));
+    }
+    return data;
+  }
+
+  // ---------- Theme ----------
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    localStorage.setItem("wt_theme", t);
+    $("btnThemeToggle").textContent = t === "dark" ? "☀️ Light" : "🌙 Dark";
+  }
+  applyTheme(localStorage.getItem("wt_theme") || "dark");
+  $("btnThemeToggle").addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") || "dark";
+    applyTheme(cur === "dark" ? "light" : "dark");
+  });
+
+  // ---------- Tabs ----------
+  function switchTab(name) {
+    state.tab = name;
+    document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${name}`));
+    loadCurrentTab();
+  }
+  document.querySelectorAll(".nav-tab").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+  document.querySelectorAll("[data-goto-tab]").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.gotoTab)));
+
+  async function loadCurrentTab() {
+    try {
+      if (state.tab === "overview") await loadOverview();
+      else if (state.tab === "activity") await loadActivity();
+      else if (state.tab === "endpoints") await loadEndpoints();
+      else if (state.tab === "network") await loadNetwork();
+      else if (state.tab === "security") await loadSecurity();
+      else if (state.tab === "settings") await loadSettings();
+    } catch (err) {
+      if (err.message !== "Authentication required") toast(err.message, true);
+    }
+  }
+
+  // ---------- TAB 1: OVERVIEW ----------
+  async function loadOverview() {
+    const d = await api("/api/overview");
+    const k = d.kpis || {};
+    $("kpiEndpoints").textContent = `${k.endpoints_online ?? 0} / ${k.endpoints_total ?? 0}`;
+    $("kpiEndpointsSub").textContent = k.endpoints_total ? `${k.endpoints_online} online now` : "Deploy client agent to enroll";
+    $("kpiStaff").textContent = k.staff_present_today ?? 0;
+    $("kpiProdSub").textContent = `Avg productivity: ${k.avg_productivity_pct ?? 0}%`;
+    $("kpiDlp").textContent = k.dlp_alerts_unack ?? 0;
+    $("kpiWazuh").textContent = k.wazuh_alerts_recent ?? 0;
+    $("kpiLan").textContent = k.lan_devices_total ?? 0;
+    $("kpiRogueSub").textContent = `Rogue untrusted: ${k.lan_rogue_count ?? 0}`;
+    $("kpiHw").textContent = k.hardware_warnings ?? 0;
+    $("kpiAdguard").textContent = k.adguard_blocked_pct != null ? `${k.adguard_blocked_pct}%` : "Off";
+
+    const ch = d.connectors_health || {};
+    const stackTotal = Object.keys(ch).length;
+    const stackOn = Object.values(ch).filter(v => v && v.online).length;
+    $("kpiStack").textContent = `${stackOn} / ${stackTotal}`;
+    const stackMeta = [
+      { key: "adguard", icon: "🛡️", title: "AdGuard Home", info: c => c.online ? `${c.version || "v1"} · ${c.protection ? "Protection ON" : "Paused"}` : (c.configured ? "Offline / Auth err" : "Not configured"), url: c => c.url },
+      { key: "wazuh", icon: "🔐", title: "Wazuh SIEM", info: c => c.online ? `Agents: ${c.agents?.active ?? 0}/${c.agents?.total ?? 0} active` : (c.configured ? "Needs API creds / offline" : "Not configured"), url: c => c.url },
+      { key: "meshcentral", icon: "🖥️", title: "MeshCentral", info: c => c.online ? `Remote Desktop Ready` : (c.configured ? "Unreachable" : "Not configured"), url: c => c.public_url },
+      { key: "netalertx", icon: "📡", title: "NetAlertX / LAN", info: c => `${c.count ?? 0} devices (${c.source || "arp"})`, url: c => c.ui_url },
+      { key: "activitywatch", icon: "⏱️", title: "ActivityWatch", info: c => c.online ? `${(c.buckets || []).length} bucket(s) live` : (c.configured ? "Offline" : "Not configured"), url: () => "" },
+      { key: "glpi", icon: "🗂️", title: "GLPI CMDB", info: c => c.online ? `HTTP ${c.http_status}` : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
+      { key: "kimai", icon: "🗓️", title: "Kimai Timesheets", info: c => c.online ? `HTTP ${c.http_status}` : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
+      { key: "uptime_kuma", icon: "📈", title: "Uptime Kuma", info: c => c.online ? `HTTP ${c.http_status}` : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
+      { key: "ollama", icon: "🤖", title: "Ollama Local AI", info: c => c.online ? `Model: ${c.model || "qwen2.5"}` : (c.configured ? "Offline" : "Not configured"), url: () => "" },
+    ];
+
+    $("stackHealthGrid").innerHTML = stackMeta.map(m => {
+      const c = ch[m.key] || {};
+      const badge = c.online
+        ? `<span class="badge b-green"><span class="dot dot-green"></span> Online</span>`
+        : (c.configured ? `<span class="badge b-amber">Check Config</span>` : `<span class="badge b-muted">Not Set</span>`);
+      const u = m.url(c);
+      const linkHtml = u ? `<a href="${esc(u)}" target="_blank" rel="noopener">Open ↗</a>` : `<span class="muted">Internal API</span>`;
+      return `<div class="stack-card">
+        <div class="stack-top"><span class="stack-name">${m.icon} ${esc(m.title)}</span>${badge}</div>
+        <div class="stack-meta">${esc(m.info(c))}</div>
+        <div class="stack-foot">${linkHtml}<button class="btn btn-sm" type="button" data-goto-tab="settings">Config</button></div>
+      </div>`;
+    }).join("");
+    $("stackHealthGrid").querySelectorAll("[data-goto-tab]").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.gotoTab)));
+
+    const feed = d.unified_feed || [];
+    if (!feed.length) {
+      $("unifiedFeedBody").innerHTML = `<tr><td colspan="6" class="empty-state">All quiet — no DLP or SIEM events recorded yet.</td></tr>`;
+    } else {
+      $("unifiedFeedBody").innerHTML = feed.map((f, idx) => `
+        <tr>
+          <td class="mono">${esc(fmtLocalTime(f.ts))}</td>
+          <td><span class="badge ${f.source === "wazuh_siem" ? "b-purple" : "b-blue"}">${esc(f.source)}</span></td>
+          <td>${sevBadge(f.severity)}</td>
+          <td>${esc(f.target)}</td>
+          <td>${esc(f.title)}</td>
+          <td><button class="btn btn-sm" type="button" data-ai-feed="${idx}">🤖 Explain</button></td>
+        </tr>
+      `).join("");
+      $("unifiedFeedBody").querySelectorAll("[data-ai-feed]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const item = feed[Number(btn.dataset.aiFeed)];
+          explainWithAi(item.source, `${item.severity.toUpperCase()} | ${item.category} | Target: ${item.target} | ${item.title}`);
+        });
+      });
+    }
+  }
+
+  // ---------- TAB 2: ACTIVITY ----------
+  async function loadActivity() {
+    const day = $("actDateInput").value;
+    const d = await api(`/api/activity/summary${day ? `?day=${encodeURIComponent(day)}` : ""}`);
+    if (!$("actDateInput").value && d.day) $("actDateInput").value = d.day;
+
+    const staff = d.staff || [];
+    if (!staff.length) {
+      $("staffTableBody").innerHTML = `<tr><td colspan="10" class="empty-state">No staff activity recorded for ${esc(d.day)}. Run the Upper-Layer Client Agent on staff PCs to stream ActivityWatch data.</td></tr>`;
+    } else {
+      $("staffTableBody").innerHTML = staff.map(s => `
+        <tr>
+          <td><strong>${esc(s.username)}</strong></td>
+          <td class="mono">${esc(s.hostname)}</td>
+          <td class="mono">${esc(fmtClock(s.first_seen))}</td>
+          <td class="mono">${esc(fmtClock(s.last_seen))}</td>
+          <td>${esc(fmtDur(s.active_sec))}</td>
+          <td style="color:var(--green);font-weight:600;">${esc(fmtDur(s.productive_sec))}</td>
+          <td style="color:var(--red);">${esc(fmtDur(s.unproductive_sec))}</td>
+          <td class="muted">${esc(fmtDur(s.idle_sec))}</td>
+          <td>${miniBar(s.productivity_pct, 101, 101)}</td>
+          <td><span class="badge b-blue">${esc(s.top_app)}</span></td>
+        </tr>
+      `).join("");
+    }
+
+    const hourly = d.hourly || [];
+    const maxSec = Math.max(60, ...hourly.map(h => h.productive + h.neutral + h.unproductive + h.idle));
+    $("hourlyChart").innerHTML = hourly.map(h => {
+      const tot = h.productive + h.neutral + h.unproductive + h.idle;
+      const totH = Math.round((tot / maxSec) * 116);
+      const seg = (val, col) => val > 0 ? `<div style="height:${Math.max(2, Math.round((val / Math.max(1, tot)) * totH))}px;background:${col};"></div>` : "";
+      const tip = `${String(h.hour).padStart(2,"0")}:00 — Prod ${fmtDur(h.productive)}, Neutral ${fmtDur(h.neutral)}, Unprod ${fmtDur(h.unproductive)}, Idle ${fmtDur(h.idle)}`;
+      return `<div class="hour-col" title="${esc(tip)}">
+        <div class="hour-stack" style="height:${Math.max(tot > 0 ? 4 : 0, totH)}px;">
+          ${seg(h.productive, "var(--green)")}
+          ${seg(h.neutral, "var(--accent)")}
+          ${seg(h.unproductive, "var(--red)")}
+          ${seg(h.idle, "var(--text-muted)")}
+        </div>
+        <div class="hour-lbl">${String(h.hour).padStart(2, "0")}</div>
+      </div>`;
+    }).join("");
+
+    const apps = d.top_apps || [];
+    $("topAppsBody").innerHTML = apps.length
+      ? apps.map(a => `<tr><td><strong>${esc(a.app_name)}</strong></td><td>${catBadge(a.category)}</td><td>${esc(fmtDur(a.sec))}</td></tr>`).join("")
+      : `<tr><td colspan="3" class="empty-state">No application usage yet</td></tr>`;
+
+    const doms = d.top_domains || [];
+    $("topDomainsBody").innerHTML = doms.length
+      ? doms.map(x => `<tr><td class="mono">${esc(x.domain)}</td><td>${catBadge(x.category)}</td><td>${esc(fmtDur(x.sec))}</td></tr>`).join("")
+      : `<tr><td colspan="3" class="empty-state">No browser domain data yet</td></tr>`;
+  }
+
+  $("btnLoadActivity").addEventListener("click", loadActivity);
+  $("btnExportCsv").addEventListener("click", () => {
+    const day = $("actDateInput").value;
+    window.location.href = `/api/activity/export.csv${day ? `?day=${encodeURIComponent(day)}` : ""}`;
+  });
+  $("btnOpenScreenshots").addEventListener("click", async () => {
+    $("ssModal").classList.add("open");
+    $("ssModalBody").innerHTML = `<div class="empty-state">Loading screenshots...</div>`;
+    try {
+      const d = await api("/api/screenshots");
+      const list = d.screenshots || [];
+      if (!list.length) {
+        $("ssModalBody").innerHTML = `<div class="empty-state">No evidence screenshots captured yet. Enable periodic screenshots under Tab 6 (Policies) if needed.</div>`;
+        return;
+      }
+      $("ssModalBody").innerHTML = `<div class="ss-grid">${list.map(s => `
+        <div class="ss-card">
+          <a href="/api/screenshots/${encodeURIComponent(s.id)}/image" target="_blank" rel="noopener">
+            <img src="/api/screenshots/${encodeURIComponent(s.id)}/image" alt="${esc(s.hostname)}" loading="lazy" />
+          </a>
+          <div class="ss-meta">
+            <div><strong>${esc(s.hostname)}</strong> · ${esc(s.username)}</div>
+            <div class="muted">${esc(s.active_app || "-")} — ${esc((s.window_title || "").slice(0, 50))}</div>
+            <div class="mono muted">${esc(fmtLocalTime(s.ts))}</div>
+          </div>
+        </div>
+      `).join("")}</div>`;
+    } catch (err) {
+      $("ssModalBody").innerHTML = `<div class="empty-state" style="color:var(--red);">${esc(err.message)}</div>`;
+    }
+  });
+  $("btnCloseSsModal").addEventListener("click", () => $("ssModal").classList.remove("open"));
+
+  // ---------- TAB 3: ENDPOINTS ----------
+  async function loadEndpoints() {
+    const d = await api("/api/endpoints");
+    state.endpoints = d.endpoints || [];
+    renderEndpoints();
+  }
+
+  function renderEndpoints() {
+    const q = ($("epSearchInput").value || "").trim().toLowerCase();
+    const list = state.endpoints.filter(e => !q || `${e.hostname} ${e.ip} ${e.current_user} ${e.os}`.toLowerCase().includes(q));
+    if (!list.length) {
+      $("endpointsBody").innerHTML = `<tr><td colspan="8" class="empty-state">No endpoints enrolled yet. Go to <strong>Policies &amp; Rollout</strong> to deploy the Upper-Layer Client Agent.</td></tr>`;
+      return;
+    }
+    $("endpointsBody").innerHTML = list.map(e => {
+      const na = e.native_agents || {};
+      const naHtml = Object.keys(na).length
+        ? `<div class="na-pills">${Object.entries(na).map(([k, v]) => {
+            const cls = v === "running" ? "b-green" : (v === "stopped" ? "b-red" : "b-muted");
+            return `<span class="na-pill ${cls}" title="${esc(k)}: ${esc(v)}">${esc(k)}: ${esc(v)}</span>`;
+          }).join("")}</div>`
+        : `<span class="muted">-</span>`;
+      const smartCls = e.smart_health === "OK" ? "b-green" : (e.smart_health === "UNKNOWN" ? "b-muted" : "b-red");
+      const tempHtml = e.temp_c != null ? `<span class="badge b-blue">${Number(e.temp_c).toFixed(0)}°C</span>` : "";
+      const meshBtn = e.mesh_url
+        ? `<a class="btn btn-sm btn-primary" href="${esc(e.mesh_url)}" target="_blank" rel="noopener">🖥️ Live Screen</a>`
+        : `<span class="muted" style="font-size:11.5px;">Set Mesh URL</span>`;
+      return `<tr>
+        <td>
+          <div style="display:flex;align-items:center;gap:7px;">
+            <span class="dot ${e.online ? "dot-green" : "dot-red"}"></span>
+            <strong>${esc(e.hostname)}</strong>
+          </div>
+          <div class="mono muted">${esc(e.ip || "-")} ${e.mac ? "· " + esc(e.mac) : ""}</div>
+        </td>
+        <td>
+          <div>${esc(e.os || "-")}</div>
+          <div class="muted" style="font-size:12px;">👤 ${esc(e.current_user || "-")} · <span class="mono">${esc(e.policy_group)}</span></div>
+        </td>
+        <td style="min-width:170px;">
+          <div style="font-size:12px;">CPU ${miniBar(e.cpu_pct)}</div>
+          <div style="font-size:12px;">RAM ${miniBar(e.ram_pct)}</div>
+          <div style="font-size:12px;">DSK ${miniBar(e.disk_pct, 80, 92)}</div>
+        </td>
+        <td>
+          <span class="badge ${smartCls}">SMART: ${esc(e.smart_health || "UNKNOWN")}</span>
+          ${tempHtml}
+        </td>
+        <td>${naHtml}</td>
+        <td><strong>${e.installed_apps_count ?? 0}</strong></td>
+        <td class="mono">${esc(fmtLocalTime(e.last_seen_at))}</td>
+        <td>
+          <div class="inline-controls">
+            ${meshBtn}
+            <button class="btn btn-sm" type="button" data-inspect-ep="${esc(e.id)}">🔍 360°</button>
+          </div>
+        </td>
+      </tr>`;
+    }).join("");
+    $("endpointsBody").querySelectorAll("[data-inspect-ep]").forEach(btn => {
+      btn.addEventListener("click", () => openEndpointModal(btn.dataset.inspectEp));
+    });
+  }
+
+  async function openEndpointModal(eid) {
+    $("endpointModal").classList.add("open");
+    $("epModalTitle").textContent = `360° Endpoint Inspector — ${eid}`;
+    $("epModalBody").innerHTML = `<div class="empty-state">Loading telemetry &amp; software inventory...</div>`;
+    try {
+      const d = await api(`/api/endpoints/${encodeURIComponent(eid)}`);
+      const ep = d.endpoint;
+      $("epModalTitle").textContent = `💻 ${ep.hostname} (${ep.ip || ep.id})`;
+      const procs = ep.top_processes || [];
+      const apps = d.installed_apps || [];
+      const dlps = d.dlp_events || [];
+      $("epModalBody").innerHTML = `
+        <div class="kpi-grid" style="margin-bottom:14px;">
+          <div class="kpi-card"><div class="kpi-label">CPU</div><div class="kpi-value" style="font-size:18px;">${ep.cpu_pct}%</div><div class="kpi-sub">${esc(ep.cpu_model || (ep.cpu_cores + " cores"))}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Memory</div><div class="kpi-value" style="font-size:18px;">${ep.ram_pct}%</div><div class="kpi-sub">${ep.ram_gb} GB Total</div></div>
+          <div class="kpi-card"><div class="kpi-label">Disk</div><div class="kpi-value" style="font-size:18px;">${ep.disk_pct}%</div><div class="kpi-sub">${ep.disk_free_gb} / ${ep.disk_total_gb} GB free</div></div>
+          <div class="kpi-card"><div class="kpi-label">Uptime</div><div class="kpi-value" style="font-size:18px;">${esc(fmtDur(ep.uptime_sec))}</div><div class="kpi-sub">Agent v${esc(ep.agent_version)}</div></div>
+        </div>
+
+        <div class="card" style="margin-bottom:12px;">
+          <h4 style="margin:0 0 10px;">🔗 Remote Control &amp; Policy Binding</h4>
+          <div class="grid-2" style="gap:8px;">
+            <div class="form-row"><label>Policy Group</label><input type="text" id="mEpPolicy" value="${esc(ep.policy_group || "default")}" /></div>
+            <div class="form-row"><label>MeshCentral Node ID</label><input type="text" id="mEpMesh" value="${esc(ep.mesh_node_id || "")}" placeholder="node//..." /></div>
+            <div class="form-row"><label>RustDesk ID (Optional)</label><input type="text" id="mEpRust" value="${esc(ep.rustdesk_id || "")}" /></div>
+            <div class="form-row"><label>Wazuh Agent ID</label><input type="text" id="mEpWazuh" value="${esc(ep.wazuh_agent_id || "")}" placeholder="001" /></div>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btnSaveEpMeta" type="button">💾 Save Bindings</button>
+        </div>
+
+        <div class="grid-2">
+          <div class="card" style="margin-bottom:12px;">
+            <h4 style="margin:0 0 8px;">⚙️ Top Processes</h4>
+            <div class="table-wrap" style="max-height:200px;overflow:auto;">
+              <table><thead><tr><th>Process</th><th>CPU %</th><th>RAM %</th></tr></thead>
+              <tbody>${procs.length ? procs.map(p => `<tr><td class="mono">${esc(p.name)}</td><td>${p.cpu_pct ?? 0}%</td><td>${p.mem_pct ?? 0}%</td></tr>`).join("") : `<tr><td colspan="3" class="muted">None</td></tr>`}</tbody></table>
+            </div>
+          </div>
+          <div class="card" style="margin-bottom:12px;">
+            <h4 style="margin:0 0 8px;">🚨 Recent DLP / Tamper Events</h4>
+            <div class="table-wrap" style="max-height:200px;overflow:auto;">
+              <table><thead><tr><th>Time</th><th>Type</th><th>Summary</th></tr></thead>
+              <tbody>${dlps.length ? dlps.map(x => `<tr><td class="mono">${esc(fmtClock(x.ts))}</td><td>${sevBadge(x.severity)}</td><td>${esc(x.summary)}</td></tr>`).join("") : `<tr><td colspan="3" class="muted">Clean — zero events</td></tr>`}</tbody></table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0;">
+          <h4 style="margin:0 0 8px;">📦 Installed Software Inventory (showing ${apps.length}${d.total_apps && d.total_apps > apps.length ? ` of ${d.total_apps}` : ""})</h4>
+          <div class="table-wrap" style="max-height:220px;overflow:auto;">
+            <table><thead><tr><th>Application</th><th>Version</th><th>Status</th></tr></thead>
+            <tbody>${apps.length ? apps.map(a => `<tr><td>${esc(a.app_name)}</td><td class="mono">${esc(a.version || "-")}</td><td>${a.removed_at ? `<span class="badge b-red">Removed</span>` : `<span class="badge b-green">Installed</span>`}</td></tr>`).join("") : `<tr><td colspan="3" class="muted">No inventory reported yet</td></tr>`}</tbody></table>
+          </div>
+        </div>
+      `;
+      $("btnSaveEpMeta").addEventListener("click", async () => {
+        try {
+          await api(`/api/endpoints/${encodeURIComponent(ep.id)}/meta`, {
+            method: "POST",
+            body: JSON.stringify({
+              policy_group: $("mEpPolicy").value,
+              mesh_node_id: $("mEpMesh").value,
+              rustdesk_id: $("mEpRust").value,
+              wazuh_agent_id: $("mEpWazuh").value,
+            }),
+          });
+          toast("Endpoint remote & policy bindings saved");
+          loadEndpoints();
+        } catch (err) { toast(err.message, true); }
+      });
+    } catch (err) {
+      $("epModalBody").innerHTML = `<div class="empty-state" style="color:var(--red);">${esc(err.message)}</div>`;
+    }
+  }
+  $("btnCloseEpModal").addEventListener("click", () => $("endpointModal").classList.remove("open"));
+  $("epSearchInput").addEventListener("input", renderEndpoints);
+  $("btnRefreshEndpoints").addEventListener("click", loadEndpoints);
+
+  // ---------- TAB 4: NETWORK & ADGUARD ----------
+  async function loadNetwork() {
+    const d = await api("/api/network/overview");
+    state.lanDevices = d.devices || [];
+    state.adguard = d.adguard || {};
+    $("lanSourceBadge").textContent = `Source: ${d.source || "arp"}`;
+    $("lanNoteBox").textContent = d.netalertx_note || "";
+    renderAdGuard(state.adguard);
+    renderLanDevices();
+  }
+
+  function renderAdGuard(ag) {
+    const badge = $("agStatusBadge");
+    if (!ag || !ag.configured) {
+      badge.className = "badge b-muted";
+      badge.textContent = "Not Configured";
+    } else if (!ag.online) {
+      badge.className = "badge b-red";
+      badge.textContent = `Offline: ${ag.error || "unreachable"}`;
+    } else {
+      badge.className = "badge b-green";
+      badge.textContent = `Online · ${ag.version || "AdGuard Home"}`;
+    }
+
+    $("agTotalQ").textContent = ag.online ? (ag.total_queries ?? 0).toLocaleString() : "-";
+    $("agBlockedQ").textContent = ag.online ? (ag.blocked_queries ?? 0).toLocaleString() : "-";
+    $("agBlockedPct").textContent = ag.online ? `${ag.blocked_pct ?? 0}%` : "-";
+    $("agLatency").textContent = ag.online ? `${ag.avg_processing_ms ?? 0} ms` : "-";
+
+    const setTgl = (id, on) => {
+      const btn = $(id);
+      btn.disabled = !ag.online;
+      btn.dataset.current = on ? "1" : "0";
+      btn.className = "btn btn-sm " + (on ? "btn-success" : "btn-danger");
+      btn.textContent = on ? "● ON" : "○ OFF";
+    };
+    setTgl("btnAgProtection", !!ag.protection_enabled);
+    setTgl("btnAgSafeSearch", !!ag.safesearch_enabled);
+    setTgl("btnAgSafeBrowsing", !!ag.safebrowsing_enabled);
+    setTgl("btnAgParental", !!ag.parental_enabled);
+
+    state.selectedBlockedServices = new Set((ag.blocked_services || []).map(x => String(x).toLowerCase()));
+    renderServiceChips();
+
+    const ql = ag.recent_queries || [];
+    $("agQueryLogBody").innerHTML = ql.length
+      ? ql.map(q => `<tr>
+          <td class="mono">${esc(fmtLocalTime(q.time))}</td>
+          <td class="mono">${esc(q.client)}</td>
+          <td class="mono">${esc(q.domain)}</td>
+          <td><span class="badge b-muted">${esc(q.type)}</span></td>
+          <td>${q.blocked ? `<span class="badge b-red">Blocked</span>` : `<span class="badge b-green">Allowed</span>`}</td>
+          <td class="mono">${q.elapsed_ms ?? 0} ms</td>
+        </tr>`).join("")
+      : `<tr><td colspan="6" class="empty-state">No recent DNS queries yet. Point client DNS to your AdGuard Home IP on port 53.</td></tr>`;
+  }
+
+  function renderServiceChips() {
+    $("agServiceChips").innerHTML = SERVICE_CATALOG.map(s => {
+      const blk = state.selectedBlockedServices.has(s.id);
+      return `<button type="button" class="svc-chip ${blk ? "blocked" : ""}" data-svc-id="${esc(s.id)}">${blk ? "🚫 " : "✓ "}${esc(s.label)}</button>`;
+    }).join("");
+    $("agServiceChips").querySelectorAll("[data-svc-id]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.svcId;
+        if (state.selectedBlockedServices.has(id)) state.selectedBlockedServices.delete(id);
+        else state.selectedBlockedServices.add(id);
+        renderServiceChips();
+      });
+    });
+  }
+
+  document.querySelectorAll("[data-ag-toggle]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const action = btn.dataset.agToggle;
+      const nextVal = btn.dataset.current !== "1";
+      try {
+        await api("/api/adguard/policy", {
+          method: "POST",
+          body: JSON.stringify({ action, enabled: nextVal }),
+        });
+        toast(`AdGuard ${action} set to ${nextVal ? "ON" : "OFF"}`);
+        loadNetwork();
+      } catch (err) { toast(err.message, true); }
+    });
+  });
+
+  $("btnApplyBlockedSvcs").addEventListener("click", async () => {
+    try {
+      const list = Array.from(state.selectedBlockedServices);
+      await api("/api/adguard/policy", {
+        method: "POST",
+        body: JSON.stringify({ action: "blocked_services", enabled: true, services: list }),
+      });
+      toast(`AdGuard blocked services updated (${list.length} blocked)`);
+      loadNetwork();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  function renderLanDevices() {
+    const flt = $("lanFilterSelect").value;
+    const devs = state.lanDevices.filter(d => {
+      if (flt === "rogue") return !d.trusted;
+      if (flt === "trusted") return !!d.trusted;
+      if (flt === "online") return !!d.online;
+      return true;
+    });
+    if (!devs.length) {
+      $("lanDevicesBody").innerHTML = `<tr><td colspan="8" class="empty-state">No LAN devices matching filter.</td></tr>`;
+      return;
+    }
+    $("lanDevicesBody").innerHTML = devs.map(d => `
+      <tr>
+        <td><span class="dot ${d.online ? "dot-green" : "dot-red"}"></span> ${d.online ? "Online" : "Seen"}</td>
+        <td class="mono">${esc(d.ip)}</td>
+        <td class="mono">${esc(d.mac)}</td>
+        <td><strong>${esc(d.hostname || "-")}</strong></td>
+        <td class="muted">${esc(d.vendor || "-")}</td>
+        <td>${d.trusted ? `<span class="badge b-green">✅ Trusted</span>` : `<span class="badge b-amber">⚠️ ROGUE</span>`}</td>
+        <td class="mono">${esc(fmtLocalTime(d.last_seen_at))}</td>
+        <td>
+          <button class="btn btn-sm ${d.trusted ? "" : "btn-success"}" type="button" data-lan-mac="${esc(d.mac)}" data-lan-next="${d.trusted ? "0" : "1"}">
+            ${d.trusted ? "Untrust" : "✓ Trust Device"}
+          </button>
+        </td>
+      </tr>
+    `).join("");
+    $("lanDevicesBody").querySelectorAll("[data-lan-mac]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const mac = btn.dataset.lanMac;
+        const trusted = btn.dataset.lanNext === "1";
+        try {
+          await api(`/api/network/devices/${encodeURIComponent(mac)}/trust`, {
+            method: "POST",
+            body: JSON.stringify({ trusted, notes: "" }),
+          });
+          toast(`${mac} marked as ${trusted ? "Trusted" : "Rogue/Untrusted"}`);
+          loadNetwork();
+        } catch (err) { toast(err.message, true); }
+      });
+    });
+  }
+  $("lanFilterSelect").addEventListener("change", renderLanDevices);
+  $("btnRefreshNetwork").addEventListener("click", loadNetwork);
+
+  // ---------- TAB 5: SECURITY (WAZUH + DLP) ----------
+  async function loadSecurity() {
+    const [dlp, waz] = await Promise.all([api("/api/dlp/events"), api("/api/wazuh/overview")]);
+    state.dlpEvents = dlp.events || [];
+    renderDlpEvents();
+    renderWazuh(waz);
+  }
+
+  function renderDlpEvents() {
+    const sev = $("dlpSevFilter").value;
+    const rows = state.dlpEvents.filter(e => sev === "all" || e.severity === sev);
+    if (!rows.length) {
+      $("dlpEventsBody").innerHTML = `<tr><td colspan="6" class="empty-state">No DLP or tamper events matching filter.</td></tr>`;
+      return;
+    }
+    $("dlpEventsBody").innerHTML = rows.map(e => `
+      <tr style="${e.acknowledged ? "opacity:0.65;" : ""}">
+        <td class="mono">${esc(fmtLocalTime(e.ts))}</td>
+        <td>${sevBadge(e.severity)}</td>
+        <td><span class="badge b-purple">${esc(e.event_type)}</span></td>
+        <td><strong>${esc(e.hostname || e.endpoint_id)}</strong><div class="muted" style="font-size:12px;">${esc(e.username || "system")}</div></td>
+        <td>${esc(e.summary)}</td>
+        <td>
+          <div class="inline-controls">
+            <button class="btn btn-sm" type="button" data-ai-dlp="${e.id}">🤖 AI</button>
+            ${e.acknowledged ? `<span class="badge b-green">Acked</span>` : `<button class="btn btn-sm btn-success" type="button" data-ack-dlp="${e.id}">✓ Ack</button>`}
+          </div>
+        </td>
+      </tr>
+    `).join("");
+    $("dlpEventsBody").querySelectorAll("[data-ack-dlp]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        try {
+          await api(`/api/dlp/events/${btn.dataset.ackDlp}/ack`, { method: "POST" });
+          toast("Event acknowledged");
+          loadSecurity();
+        } catch (err) { toast(err.message, true); }
+      });
+    });
+    $("dlpEventsBody").querySelectorAll("[data-ai-dlp]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const ev = rows.find(x => String(x.id) === btn.dataset.aiDlp);
+        if (ev) explainWithAi("DLP / Endpoint Tamper Event", `${ev.severity.toUpperCase()} | ${ev.event_type} | Host: ${ev.hostname} | User: ${ev.username} | ${ev.summary}`);
+      });
+    });
+  }
+
+  function renderWazuh(w) {
+    const b = $("wazuhStatusBadge");
+    if (!w.configured) { b.className = "badge b-muted"; b.textContent = "Not Configured"; }
+    else if (w.online) { b.className = "badge b-green"; b.textContent = `Online · ${w.agent_counts?.active ?? 0}/${w.agent_counts?.total ?? 0} Active Agents`; }
+    else { b.className = "badge b-amber"; b.textContent = "Credentials / Connection Required"; }
+    $("wazuhErrorNote").textContent = w.error || "";
+
+    const ags = w.agents || [];
+    $("wazuhAgentsBody").innerHTML = ags.length
+      ? ags.map(a => `<tr><td class="mono">${esc(a.id)}</td><td><strong>${esc(a.name)}</strong></td><td class="mono">${esc(a.ip)}</td><td>${esc(a.os || "-")}</td><td><span class="badge ${a.status === "active" ? "b-green" : "b-red"}">${esc(a.status)}</span></td></tr>`).join("")
+      : `<tr><td colspan="5" class="empty-state">No Wazuh agents pulled yet.</td></tr>`;
+
+    const als = w.alerts || [];
+    $("wazuhAlertsBody").innerHTML = als.length
+      ? als.map((a, i) => `<tr>
+          <td class="mono">${esc(fmtClock(a.timestamp))}</td>
+          <td><span class="badge ${a.level >= 10 ? "b-red" : (a.level >= 6 ? "b-amber" : "b-blue")}">L${a.level}</span></td>
+          <td>${esc(a.agent_name)}</td>
+          <td>${esc(a.description)}</td>
+          <td><button class="btn btn-sm" type="button" data-ai-waz="${i}">🤖</button></td>
+        </tr>`).join("")
+      : `<tr><td colspan="5" class="empty-state">No recent Wazuh alerts pulled.</td></tr>`;
+    $("wazuhAlertsBody").querySelectorAll("[data-ai-waz]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const a = als[Number(btn.dataset.aiWaz)];
+        explainWithAi("Wazuh SIEM Alert", `Rule ${a.rule_id} (Level ${a.level}): ${a.description} | Agent: ${a.agent_name} (${a.agent_ip}) | Groups: ${(a.groups || []).join(", ")} | Log: ${a.full_log}`);
+      });
+    });
+  }
+  $("dlpSevFilter").addEventListener("change", renderDlpEvents);
+  $("btnRefreshSecurity").addEventListener("click", loadSecurity);
+
+  // ---------- AI EXPLAIN ----------
+  async function explainWithAi(contextType, text) {
+    $("aiModal").classList.add("open");
+    $("aiModalBody").innerHTML = `<div class="muted" style="margin-bottom:10px;"><strong>Event:</strong> ${esc(text)}</div><div class="empty-state">🤖 Asking local Ollama AI...</div>`;
+    try {
+      const r = await api("/api/ai/explain", {
+        method: "POST",
+        body: JSON.stringify({ context_type: contextType, text }),
+      });
+      const formattedAi = esc(r.response).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+      $("aiModalBody").innerHTML = `
+        <div class="muted" style="font-size:12px;margin-bottom:10px;"><strong>Model:</strong> ${esc(r.model)} · <strong>Event:</strong> ${esc(text)}</div>
+        <div class="code-box" style="font-family:inherit;font-size:13.5px;line-height:1.6;max-height:55vh;">${formattedAi}</div>
+      `;
+    } catch (err) {
+      $("aiModalBody").innerHTML = `<div style="color:var(--red);">AI Copilot error: ${esc(err.message)}</div>`;
+    }
+  }
+  $("btnCloseAiModal").addEventListener("click", () => $("aiModal").classList.remove("open"));
+
+  // ---------- TAB 6: SETTINGS & CONNECTORS ----------
+  async function loadSettings() {
+    const [polData, connData, audData] = await Promise.all([
+      api("/api/policies"),
+      api("/api/connectors"),
+      api("/api/audit"),
+    ]);
+
+    $("agentKeyDisplay").textContent = polData.agent_key || "-";
+    loadOnboardingScript(state.scriptOs);
+
+    const defPol = (polData.policies || []).find(p => p.group_name === "default") || (polData.policies || [])[0];
+    if (defPol) {
+      $("polWorkStart").value = defPol.work_start || "09:30";
+      $("polWorkEnd").value = defPol.work_end || "19:00";
+      $("polUsb").value = defPol.usb_policy || "audit";
+      $("polRetention").value = defPol.retention_days ?? 14;
+      $("polSsEnabled").checked = !!defPol.screenshots_enabled;
+      $("polSsInterval").value = defPol.screenshot_interval_min ?? 10;
+      $("polPrivacy").value = defPol.privacy_keywords || "";
+      $("polWatched").value = (defPol.watched_folders || []).join("\n");
+    }
+
+    const rules = polData.app_rules || [];
+    $("appRulesBody").innerHTML = rules.map(r => `
+      <tr>
+        <td class="mono">${esc(r.pattern)}</td>
+        <td><span class="badge b-muted">${esc(r.match_type)}</span></td>
+        <td>${catBadge(r.category)}</td>
+        <td><button class="btn btn-sm btn-danger" type="button" data-del-rule="${r.id}">✕</button></td>
+      </tr>
+    `).join("");
+    $("appRulesBody").querySelectorAll("[data-del-rule]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        try {
+          await api(`/api/app-rules/${btn.dataset.delRule}`, { method: "DELETE" });
+          toast("Rule deleted");
+          loadSettings();
+        } catch (err) { toast(err.message, true); }
+      });
+    });
+
+    const conns = connData.connectors || {};
+    $("connectorsFormGrid").innerHTML = CONNECTOR_SPECS.map(sp => {
+      const cfg = conns[sp.key] || {};
+      const fieldsHtml = sp.fields.map(f => {
+        const fid = `cfg_${sp.key}_${f.k}`;
+        if (f.type === "checkbox") {
+          return `<div class="form-row"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="${fid}" ${cfg[f.k] ? "checked" : ""} /> ${esc(f.label)}</label></div>`;
+        }
+        const val = cfg[f.k] ?? "";
+        return `<div class="form-row"><label for="${fid}">${esc(f.label)}</label><input type="${f.type || "text"}" id="${fid}" value="${esc(val)}" placeholder="${esc(f.ph || "")}" autocomplete="off" /></div>`;
+      }).join("");
+      return `<div class="stack-card" style="padding:14px;">
+        <div class="stack-name" style="margin-bottom:8px;">${esc(sp.title)}</div>
+        ${fieldsHtml}
+        <button class="btn btn-primary btn-sm" type="button" data-save-conn="${esc(sp.key)}" style="margin-top:4px;align-self:flex-start;">💾 Save ${esc(sp.key)}</button>
+      </div>`;
+    }).join("");
+
+    $("connectorsFormGrid").querySelectorAll("[data-save-conn]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const key = btn.dataset.saveConn;
+        const spec = CONNECTOR_SPECS.find(s => s.key === key);
+        const payload = {};
+        for (const f of spec.fields) {
+          const el = $(`cfg_${key}_${f.k}`);
+          payload[f.k] = f.type === "checkbox" ? el.checked : el.value.trim();
+        }
+        try {
+          await api("/api/connectors", { method: "POST", body: JSON.stringify({ name: key, config: payload }) });
+          toast(`Connector '${key}' saved`);
+        } catch (err) { toast(err.message, true); }
+      });
+    });
+
+    const aud = audData.audit || [];
+    $("auditLogBody").innerHTML = aud.length
+      ? aud.map(a => `<tr><td class="mono">${esc(fmtLocalTime(a.ts))}</td><td>${esc(a.actor)}</td><td><span class="badge b-blue">${esc(a.action)}</span></td><td class="mono">${esc(a.target)}</td><td class="muted">${esc(a.details)}</td></tr>`).join("")
+      : `<tr><td colspan="5" class="empty-state">No audit actions yet.</td></tr>`;
+  }
+
+  async function loadOnboardingScript(osType) {
+    state.scriptOs = osType;
+    $("btnScriptLinux").classList.toggle("btn-primary", osType === "linux");
+    $("btnScriptWindows").classList.toggle("btn-primary", osType === "windows");
+    try {
+      const txt = await api(`/api/onboarding/script?os_type=${encodeURIComponent(osType)}`);
+      $("onboardingScriptBox").textContent = txt;
+    } catch (err) {
+      $("onboardingScriptBox").textContent = `Error: ${err.message}`;
+    }
+  }
+  $("btnScriptLinux").addEventListener("click", () => loadOnboardingScript("linux"));
+  $("btnScriptWindows").addEventListener("click", () => loadOnboardingScript("windows"));
+  $("btnCopyAgentKey").addEventListener("click", () => {
+    navigator.clipboard?.writeText($("agentKeyDisplay").textContent || "");
+    toast("Agent enrollment key copied");
+  });
+  $("btnCopyScript").addEventListener("click", () => {
+    navigator.clipboard?.writeText($("onboardingScriptBox").textContent || "");
+    toast("Rollout script copied");
+  });
+
+  $("btnSavePolicy").addEventListener("click", async () => {
+    try {
+      const watched = $("polWatched").value.split("\n").map(s => s.trim()).filter(Boolean);
+      await api("/api/policies", {
+        method: "POST",
+        body: JSON.stringify({
+          group_name: "default",
+          work_start: $("polWorkStart").value || "09:30",
+          work_end: $("polWorkEnd").value || "19:00",
+          screenshots_enabled: $("polSsEnabled").checked,
+          screenshot_interval_min: Number($("polSsInterval").value) || 10,
+          privacy_keywords: $("polPrivacy").value,
+          usb_policy: $("polUsb").value,
+          watched_folders: watched,
+          retention_days: Number($("polRetention").value) || 14,
+        }),
+      });
+      toast("Endpoint policy saved & pushed to agents on next heartbeat");
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("btnAddRule").addEventListener("click", async () => {
+    const pat = $("rulePattern").value.trim();
+    if (!pat) return toast("Enter an app/domain pattern first", true);
+    try {
+      await api("/api/app-rules", {
+        method: "POST",
+        body: JSON.stringify({
+          pattern: pat,
+          match_type: $("ruleMatchType").value,
+          category: $("ruleCategory").value,
+        }),
+      });
+      $("rulePattern").value = "";
+      toast("Productivity rule added");
+      loadSettings();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // ---------- Auth & Boot ----------
+  $("btnDoLogin").addEventListener("click", async () => {
+    $("loginErr").textContent = "";
+    try {
+      await api("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ username: $("loginUser").value, password: $("loginPass").value }),
+      });
+      $("loginModal").classList.remove("open");
+      $("btnLogout").style.display = "inline-flex";
+      loadCurrentTab();
+    } catch (err) { $("loginErr").textContent = err.message; }
+  });
+  $("btnLogout").addEventListener("click", async () => {
+    await api("/api/auth/logout", { method: "POST" });
+    $("loginModal").classList.add("open");
+  });
+
+  $("btnRefreshNow").addEventListener("click", loadCurrentTab);
+
+  // Close modals on backdrop click
+  ["endpointModal", "aiModal", "ssModal"].forEach(id => {
+    $(id).addEventListener("click", e => { if (e.target.id === id) $(id).classList.remove("open"); });
+  });
+
+  async function boot() {
+    try {
+      const me = await api("/api/auth/me");
+      if (me.version) $("appVersionBadge").textContent = `v${me.version}`;
+      if (me.auth_enabled) $("btnLogout").style.display = "inline-flex";
+      if (me.auth_enabled && !me.authenticated) {
+        $("loginModal").classList.add("open");
+        return;
+      }
+      await loadCurrentTab();
+    } catch (err) {
+      toast(err.message, true);
+    }
+    state.refreshTimer = setInterval(() => {
+      if ($("autoRefreshChk").checked && !document.querySelector(".modal-backdrop.open")) {
+        loadCurrentTab();
+      }
+    }, 30000);
+  }
+  boot();
+})();
+</script>
+</body>
+</html>

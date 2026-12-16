@@ -1,0 +1,11 @@
+services:
+  csi-watchtower:
+    build: .
+    container_name: csi-watchtower
+    restart: unless-stopped
+    ports:
+      - "8092:8092"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
