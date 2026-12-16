@@ -1756,7 +1756,8 @@ WantedBy=multi-user.target
 SVCEOF
 
 systemctl daemon-reload
-systemctl enable --now csi-watchtower-agent
+systemctl enable csi-watchtower-agent
+systemctl restart csi-watchtower-agent
 {lin_extra_str}
 systemctl --no-pager status csi-watchtower-agent | head -n 10
 echo ""
