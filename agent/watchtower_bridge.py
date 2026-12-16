@@ -241,7 +241,7 @@ def detect_native_agents(aw_url: str) -> dict[str, str]:
         if r.status_code == 200:
             aw_status = "running"
     except Exception:
-        if any("aw-server" in pn or "aw-qt" in pn for pn in proc_names):
+        if any("aw-server" in pn or "aw-qt" in pn or "aw-tauri" in pn for pn in proc_names):
             aw_status = "running"
 
     return {

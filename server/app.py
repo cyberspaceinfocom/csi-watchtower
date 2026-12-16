@@ -1699,12 +1699,13 @@ if ! command -v glpi-agent >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1
 fi""")
         if include_aw or (bundle.get("activitywatch") or {}).get("enabled"):
             lin_extra.append("""
-if ! command -v aw-qt >/dev/null 2>&1 && ! command -v activitywatch >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+if ! command -v aw-tauri >/dev/null 2>&1 && ! command -v aw-qt >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
   echo "[CSI WatchTower] Installing ActivityWatch (.deb)..."
   AW_DEB="$(curl -fsSL https://api.github.com/repos/ActivityWatch/activitywatch/releases/latest 2>/dev/null | grep -oE 'https://[^\"]+linux-x86_64\\.deb' | head -n 1 || true)"
   if [ -n "$AW_DEB" ]; then
     curl -fsSL "$AW_DEB" -o /tmp/activitywatch.deb && (dpkg -i /tmp/activitywatch.deb || DEBIAN_FRONTEND=noninteractive apt-get install -y -f -qq) >/dev/null 2>&1 || true
     rm -f /tmp/activitywatch.deb
+    [ -f /usr/share/applications/aw-tauri.desktop ] && cp /usr/share/applications/aw-tauri.desktop /etc/xdg/autostart/ 2>/dev/null || true
   fi
 fi""")
         lin_extra_str = "\n".join(lin_extra)
