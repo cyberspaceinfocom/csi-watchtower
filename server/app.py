@@ -1498,6 +1498,172 @@ async def api_download_one_click_installer(
     raise HTTPException(status_code=400, detail="Supported installers: linux-deb, windows, macos")
 
 
+@app.get("/api/agent/harden/linux")
+async def api_harden_linux_script(request: Request, key: str = "") -> PlainTextResponse:
+    expected = _get_agent_key()
+    if AUTH_PASSWORD and not _is_authenticated(request):
+        if not key or not hmac.compare_digest(key.strip(), expected):
+            raise HTTPException(status_code=401, detail="Valid key or admin login required")
+    lan_host = request.url.hostname or "192.168.1.1"
+    lan_prefix = ".".join(lan_host.split(".")[:3]) + ".0/24" if re.match(r"^\d+\.\d+\.\d+\.\d+$", lan_host) else "192.168.1.0/24"
+    script = f"""#!/usr/bin/env bash
+# CSI WatchTower — 1-Click Linux Endpoint CIS Security Hardening Script (Desktop-Safe)
+# Brings Ubuntu / Debian / Linux Mint endpoints to the CSI CIS Security Baseline:
+#   UFW Firewall + Fail2Ban + ClamAV + Auditd (CIS rules) + Unattended Security Updates
+#   + Kernel/Sysctl Network Hardening + Modprobe + Journald + Cron + Login Policy
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "ERROR: Please run as root (curl -fsSL ... | sudo bash)"
+  exit 1
+fi
+
+echo "======================================================================"
+echo "  CSI WatchTower — Endpoint CIS Security Hardening (Desktop-Safe)"
+echo "======================================================================"
+
+echo "[1/8] Installing security packages (ufw, fail2ban, clamav, auditd, unattended-upgrades)..."
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq ufw fail2ban clamav clamav-freshclam auditd audispd-plugins unattended-upgrades rsyslog systemd-timesyncd >/dev/null
+apt-get purge -y -qq telnet inetutils-telnet 2>/dev/null || true
+
+echo "[2/8] Configuring UFW Firewall (Deny Incoming, Allow Outgoing, LAN SSH)..."
+ufw --force default deny incoming >/dev/null
+ufw --force default allow outgoing >/dev/null
+ufw allow from {lan_prefix} to any port 22 proto tcp comment 'Office LAN SSH' >/dev/null
+ufw --force enable >/dev/null
+
+echo "[3/8] Enabling Fail2Ban, ClamAV Freshclam, AppArmor & Unattended Security Updates..."
+systemctl enable --now fail2ban 2>/dev/null || true
+systemctl enable --now clamav-freshclam 2>/dev/null || true
+systemctl enable --now apparmor 2>/dev/null || true
+systemctl enable --now unattended-upgrades 2>/dev/null || true
+systemctl enable --now systemd-timesyncd 2>/dev/null || true
+
+echo "[4/8] Applying CIS Kernel & Network Sysctl Hardening..."
+cat > /etc/sysctl.d/99-csi-cis-hardening.conf <<'SYSCTL'
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv6.conf.all.accept_source_route = 0
+net.ipv6.conf.default.accept_source_route = 0
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv6.conf.default.accept_redirects = 0
+net.ipv4.conf.all.secure_redirects = 0
+net.ipv4.conf.default.secure_redirects = 0
+net.ipv4.conf.all.log_martians = 1
+net.ipv4.conf.default.log_martians = 1
+net.ipv4.conf.all.rp_filter = 1
+net.ipv4.conf.default.rp_filter = 1
+net.ipv6.conf.all.accept_ra = 0
+net.ipv6.conf.default.accept_ra = 0
+net.ipv4.tcp_syncookies = 1
+SYSCTL
+sysctl --system >/dev/null 2>&1 || true
+
+echo "[5/8] Disabling unused legacy filesystems & network protocols..."
+cat > /etc/modprobe.d/csi-cis-hardening.conf <<'MODPROBE'
+install cramfs /bin/true
+install freevxfs /bin/true
+install jffs2 /bin/true
+install hfs /bin/true
+install hfsplus /bin/true
+install udf /bin/true
+install dccp /bin/true
+install sctp /bin/true
+install rds /bin/true
+install tipc /bin/true
+MODPROBE
+
+echo "[6/8] Configuring Auditd CIS Rules & Persistent Compressed Journald..."
+mkdir -p /etc/audit/rules.d
+if [ -f /etc/audit/auditd.conf ]; then
+  sed -i 's/^max_log_file_action.*/max_log_file_action = keep_logs/' /etc/audit/auditd.conf || true
+fi
+cat > /etc/audit/rules.d/99-csi-cis.rules <<'AUDIT'
+-a always,exit -F arch=b64 -S adjtimex -S settimeofday -k time-change
+-a always,exit -F arch=b32 -S adjtimex -S settimeofday -S stime -k time-change
+-a always,exit -F arch=b64 -S clock_settime -k time-change
+-a always,exit -F arch=b32 -S clock_settime -k time-change
+-w /etc/localtime -p wa -k time-change
+-w /etc/group -p wa -k identity
+-w /etc/passwd -p wa -k identity
+-w /etc/gshadow -p wa -k identity
+-w /etc/shadow -p wa -k identity
+-w /etc/security/opasswd -p wa -k identity
+-w /etc/apparmor/ -p wa -k MAC-policy
+-w /etc/apparmor.d/ -p wa -k MAC-policy
+-w /var/log/faillog -p wa -k logins
+-w /var/log/lastlog -p wa -k logins
+-w /var/log/tallylog -p wa -k logins
+-w /var/run/utmp -p wa -k session
+-w /var/log/wtmp -p wa -k logins
+-w /var/log/btmp -p wa -k logins
+-a always,exit -F arch=b64 -S chmod -S fchmod -S fchmodat -F auid>=1000 -F auid!=4294967295 -k perm_mod
+-a always,exit -F arch=b64 -S chown -S fchown -S fchownat -S lchown -F auid>=1000 -F auid!=4294967295 -k perm_mod
+-a always,exit -F arch=b64 -S creat -S open -S openat -S truncate -S ftruncate -F exit=-EACCES -F auid>=1000 -F auid!=4294967295 -k access
+-a always,exit -F arch=b64 -S creat -S open -S openat -S truncate -S ftruncate -F exit=-EPERM -F auid>=1000 -F auid!=4294967295 -k access
+-a always,exit -F arch=b64 -S mount -F auid>=1000 -F auid!=4294967295 -k mounts
+-a always,exit -F arch=b64 -S unlink -S unlinkat -S rename -S renameat -F auid>=1000 -F auid!=4294967295 -k delete
+-w /etc/sudoers -p wa -k scope
+-w /etc/sudoers.d/ -p wa -k scope
+-w /sbin/insmod -p x -k modules
+-w /sbin/rmmod -p x -k modules
+-w /sbin/modprobe -p x -k modules
+-a always,exit -F arch=b64 -S init_module -S delete_module -k modules
+AUDIT
+systemctl enable --now auditd 2>/dev/null || true
+augenrules --load >/dev/null 2>&1 || true
+
+mkdir -p /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/99-csi-cis.conf <<'JRNL'
+[Journal]
+ForwardToSyslog=yes
+Compress=yes
+Storage=persistent
+JRNL
+systemctl restart systemd-journald rsyslog 2>/dev/null || true
+
+echo "[7/8] Hardening Cron, Bootloader, /dev/shm & Password Aging Policies..."
+for p in /etc/crontab /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/cron.d; do
+  [ -e "$p" ] && chown root:root "$p" && chmod og-rwx "$p"
+done
+rm -f /etc/cron.deny /etc/at.deny
+touch /etc/cron.allow /etc/at.allow && chmod og-rwx /etc/cron.allow /etc/at.allow && chown root:root /etc/cron.allow /etc/at.allow
+[ -f /boot/grub/grub.cfg ] && chmod og-rwx /boot/grub/grub.cfg || true
+
+sed -i 's/^PASS_MAX_DAYS.*/PASS_MAX_DAYS\t365/' /etc/login.defs || true
+sed -i 's/^PASS_MIN_DAYS.*/PASS_MIN_DAYS\t7/' /etc/login.defs || true
+useradd -D -f 30 2>/dev/null || true
+
+if ! grep -q '/dev/shm' /etc/fstab; then
+  echo 'tmpfs /dev/shm tmpfs defaults,noexec,nodev,nosuid 0 0' >> /etc/fstab
+fi
+mount -o remount,noexec,nodev,nosuid /dev/shm 2>/dev/null || true
+
+echo "[8/8] Triggering fresh Wazuh SIEM SCA compliance scan..."
+if systemctl list-unit-files | grep -q wazuh-agent; then
+  systemctl restart wazuh-agent 2>/dev/null || true
+fi
+
+echo ""
+echo "======================================================================"
+echo "  CSI Endpoint Security Hardening COMPLETE!"
+echo "  UFW      : $(ufw status | head -n 1)"
+echo "  Fail2Ban : $(systemctl is-active fail2ban 2>/dev/null || true)"
+echo "  ClamAV   : $(systemctl is-active clamav-freshclam 2>/dev/null || true)"
+echo "  Auditd   : $(systemctl is-active auditd 2>/dev/null || true)"
+echo "  Wazuh    : $(systemctl is-active wazuh-agent 2>/dev/null || true)"
+echo "  Wait ~60s then check Wazuh SCA score (expected jump: 45% -> ~75%+)!"
+echo "======================================================================"
+"""
+    return PlainTextResponse(script)
+
+
 @app.get("/api/onboarding/script")
 async def api_onboarding_script(
     request: Request,
