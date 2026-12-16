@@ -55,7 +55,7 @@ TEMPLATE_PATH = BASE_DIR / "templates" / "index.html"
 AGENT_SCRIPT_PATH = BASE_DIR.parent / "agent" / "watchtower_bridge.py"
 DATA_DIR = Path(os.getenv("WATCHTOWER_DATA_DIR", str(BASE_DIR.parent / "data")))
 DB_PATH = DATA_DIR / "watchtower.db"
-SCREENSHOT_DIR = DATA_DIR / "screenshots"
+SCREENSHOT_DIR = Path(os.getenv("WATCHTOWER_SCREENSHOT_DIR", str(DATA_DIR / "screenshots")))
 
 AUTH_USER = os.getenv("WATCHTOWER_USER", "admin").strip() or "admin"
 AUTH_PASSWORD = os.getenv("WATCHTOWER_PASSWORD", "").strip()
@@ -868,9 +868,12 @@ async def agent_screenshot(req: ScreenshotUploadRequest) -> dict[str, Any]:
     if len(raw) > 2 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="Screenshot exceeds 2 MiB limit")
     sid = f"ss_{uuid.uuid4().hex[:12]}"
-    SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    safe_host = re.sub(r"[^a-zA-Z0-9._-]+", "_", (req.hostname or req.endpoint_id or "pc").strip())[:60]
+    day_dir = SCREENSHOT_DIR / safe_host / _today_str()
+    day_dir.mkdir(parents=True, exist_ok=True)
     ext = "webp" if raw[:4] == b"RIFF" else ("png" if raw[:8] == b"\x89PNG\r\n\x1a\n" else "jpg")
-    fpath = SCREENSHOT_DIR / f"{sid}.{ext}"
+    ts_prefix = datetime.now().strftime("%H%M%S")
+    fpath = day_dir / f"{ts_prefix}_{sid}.{ext}"
     fpath.write_bytes(raw)
     now = _utc_now()
     with _db() as conn:
@@ -1163,8 +1166,8 @@ async def api_activity_export_csv(day: str = "") -> Response:
 @app.get("/api/screenshots", dependencies=[Depends(require_auth)])
 async def api_list_screenshots() -> dict[str, Any]:
     with _db() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT id, endpoint_id, hostname, username, active_app, window_title, size_bytes, ts FROM screenshots ORDER BY ts DESC LIMIT 40").fetchall()]
-    return {"status": "ok", "screenshots": rows}
+        rows = [dict(r) for r in conn.execute("SELECT id, endpoint_id, hostname, username, active_app, window_title, size_bytes, ts FROM screenshots ORDER BY ts DESC LIMIT 60").fetchall()]
+    return {"status": "ok", "storage_dir": str(SCREENSHOT_DIR), "screenshots": rows}
 
 
 @app.get("/api/screenshots/{sid}/image", dependencies=[Depends(require_auth)])
@@ -1724,11 +1727,11 @@ curl -fsSL "$DOWNLOAD_URL" -o "$INSTALL_DIR/watchtower_bridge.py"
 chmod 755 "$INSTALL_DIR/watchtower_bridge.py"
 
 if command -v apt-get >/dev/null 2>&1; then
-  apt-get update -qq && apt-get install -y -qq python3-venv python3-pip smartmontools >/dev/null 2>&1 || true
+  apt-get update -qq && apt-get install -y -qq python3-venv python3-pip smartmontools scrot >/dev/null 2>&1 || true
 fi
 
 python3 -m venv --system-site-packages "$INSTALL_DIR/venv"
-"$INSTALL_DIR/venv/bin/pip" install --quiet --upgrade psutil httpx
+"$INSTALL_DIR/venv/bin/pip" install --quiet --upgrade psutil httpx pillow
 
 cat > "$INSTALL_DIR/agent.env" <<ENVEOF
 WATCHTOWER_SERVER=$SERVER_URL

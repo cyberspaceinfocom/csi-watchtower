@@ -630,20 +630,121 @@ def snapshot_watched_folders(folders: list[str]) -> dict[str, dict[str, float]]:
 
 # ---------- Optional Policy-Driven WebP Screenshot ----------
 
-def try_capture_screenshot(privacy_keywords: str, active_title: str) -> bytes | None:
+def _linux_x11_env(desktop_user: str) -> dict[str, str]:
+    env = dict(os.environ)
+    if not env.get("DISPLAY"):
+        env["DISPLAY"] = ":0"
+    if not env.get("XAUTHORITY"):
+        candidates = [Path("/host/xauthority")]
+        if desktop_user and desktop_user != "root":
+            candidates.append(Path(f"/home/{desktop_user}/.Xauthority"))
+            # Also check Mint/Ubuntu LightDM / GDM / XDG_RUNTIME_DIR authority files
+            try:
+                import pwd
+                uid = pwd.getpwnam(desktop_user).pw_uid
+                candidates.append(Path(f"/run/user/{uid}/gdm/Xauthority"))
+                candidates.append(Path(f"/run/user/{uid}/.Xauthority"))
+            except Exception:
+                pass
+        for c in candidates:
+            if c.exists():
+                env["XAUTHORITY"] = str(c)
+                break
+    return env
+
+
+def try_capture_screenshot(privacy_keywords: str, active_title: str, desktop_user: str = "") -> bytes | None:
     kws = [k.strip().lower() for k in (privacy_keywords or "").split(",") if k.strip()]
     tl = (active_title or "").lower()
     if any(k in tl for k in kws):
         return None
+
+    import tempfile
+    sys_name = platform.system()
+    raw_bytes: bytes | None = None
+
+    if sys_name == "Linux":
+        env = _linux_x11_env(desktop_user)
+        with tempfile.TemporaryDirectory() as td:
+            tmp_jpg = Path(td) / "shot.jpg"
+            tmp_png = Path(td) / "shot.png"
+            # 1. Try native Linux X11 tools (fast, reliable under systemd)
+            cmds = []
+            if shutil.which("scrot"):
+                cmds.append((["scrot", "-z", "-q", "65", str(tmp_jpg)], tmp_jpg))
+            if shutil.which("import"):
+                cmds.append((["import", "-window", "root", "-quality", "65", str(tmp_jpg)], tmp_jpg))
+            if shutil.which("gnome-screenshot"):
+                cmds.append((["gnome-screenshot", "-f", str(tmp_png)], tmp_png))
+            if shutil.which("xfce4-screenshooter"):
+                cmds.append((["xfce4-screenshooter", "-f", "-s", str(tmp_png)], tmp_png))
+            if shutil.which("ffmpeg"):
+                cmds.append((["ffmpeg", "-y", "-f", "x11grab", "-i", env.get("DISPLAY", ":0"), "-vframes", "1", "-q:v", "6", str(tmp_jpg)], tmp_jpg))
+            for cmd, out_p in cmds:
+                try:
+                    subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
+                    if out_p.exists() and out_p.stat().st_size > 1000:
+                        raw_bytes = out_p.read_bytes()
+                        break
+                except Exception:
+                    continue
+        if not raw_bytes:
+            try:
+                from PIL import ImageGrab  # type: ignore
+                img = ImageGrab.grab(xdisplay=env.get("DISPLAY", ":0"))
+                img.thumbnail((1280, 720))
+                buf = io.BytesIO()
+                img.save(buf, format="WEBP", quality=60)
+                return buf.getvalue()
+            except Exception:
+                return None
+    elif sys_name == "Darwin":
+        with tempfile.TemporaryDirectory() as td:
+            tmp_jpg = Path(td) / "shot.jpg"
+            try:
+                subprocess.run(["screencapture", "-x", "-t", "jpg", str(tmp_jpg)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
+                if tmp_jpg.exists() and tmp_jpg.stat().st_size > 1000:
+                    raw_bytes = tmp_jpg.read_bytes()
+            except Exception:
+                pass
+    elif sys_name == "Windows":
+        try:
+            from PIL import ImageGrab  # type: ignore
+            img = ImageGrab.grab()
+            img.thumbnail((1280, 720))
+            buf = io.BytesIO()
+            img.save(buf, format="WEBP", quality=60)
+            return buf.getvalue()
+        except Exception:
+            with tempfile.TemporaryDirectory() as td:
+                tmp_jpg = Path(td) / "shot.jpg"
+                ps = (
+                    "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
+                    "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds;"
+                    "$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height;"
+                    "$g=[System.Drawing.Graphics]::FromImage($bmp);"
+                    "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size);"
+                    f"$bmp.Save('{tmp_jpg}',[System.Drawing.Imaging.ImageFormat]::Jpeg);"
+                )
+                try:
+                    subprocess.run(["powershell", "-NoProfile", "-Command", ps], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
+                    if tmp_jpg.exists() and tmp_jpg.stat().st_size > 1000:
+                        raw_bytes = tmp_jpg.read_bytes()
+                except Exception:
+                    pass
+
+    if not raw_bytes:
+        return None
+    # Compress & resize to lightweight 1280x720 WebP if Pillow is installed
     try:
-        from PIL import ImageGrab  # type: ignore
-        img = ImageGrab.grab()
+        from PIL import Image  # type: ignore
+        img = Image.open(io.BytesIO(raw_bytes))
         img.thumbnail((1280, 720))
         buf = io.BytesIO()
         img.save(buf, format="WEBP", quality=60)
         return buf.getvalue()
     except Exception:
-        return None
+        return raw_bytes if len(raw_bytes) <= 1_900_000 else None
 
 
 # ---------- Main Agent Loop ----------
@@ -796,7 +897,7 @@ def main() -> None:
             if policy.get("screenshots_enabled"):
                 ss_int = max(60, int(policy.get("screenshot_interval_min") or 10) * 60)
                 if now_t - last_ss_ts >= ss_int:
-                    raw_img = try_capture_screenshot(policy.get("privacy_keywords", ""), active_title)
+                    raw_img = try_capture_screenshot(policy.get("privacy_keywords", ""), active_title, tel["current_user"])
                     if raw_img:
                         post_or_buffer(
                             client, buf, server, headers, "/api/agent/screenshot",

@@ -1509,7 +1509,8 @@ tr:hover td { background: var(--bg-hover); }
         $("ssModalBody").innerHTML = `<div class="empty-state">No evidence screenshots captured yet. Enable periodic screenshots under Tab 6 (Policies) if needed.</div>`;
         return;
       }
-      $("ssModalBody").innerHTML = `<div class="ss-grid">${list.map(s => `
+      const stNote = d.storage_dir ? `<div class="muted" style="font-size:12px;margin-bottom:10px;">💾 Storage: <code class="mono">${esc(d.storage_dir)}</code> (${list.length} recent)</div>` : "";
+      $("ssModalBody").innerHTML = stNote + `<div class="ss-grid">${list.map(s => `
         <div class="ss-card">
           <a href="/api/screenshots/${encodeURIComponent(s.id)}/image" target="_blank" rel="noopener">
             <img src="/api/screenshots/${encodeURIComponent(s.id)}/image" alt="${esc(s.hostname)}" loading="lazy" />
