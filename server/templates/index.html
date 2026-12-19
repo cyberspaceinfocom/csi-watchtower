@@ -932,6 +932,39 @@ tr:hover td { background: var(--bg-hover); }
 
     <div class="card">
       <div class="section-head">
+        <div>
+          <h2 class="section-title">📚 1-Click Blocklist Packs &amp; Remote List URL Import</h2>
+          <div class="muted" style="font-size:12px;">Add ready-made FOSS category packs or paste any raw GitHub/URL blocklist — updates &amp; syncs immediately!</div>
+        </div>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <strong style="font-size:13px;display:block;margin-bottom:8px;">⚡ 1-Click Browser Keyword/URL Packs (instant add &amp; push to all PCs):</strong>
+        <div class="chip-list" id="wsPackButtons"></div>
+      </div>
+
+      <div style="margin-bottom:14px;padding-top:12px;border-top:1px solid var(--border);">
+        <strong style="font-size:13px;display:block;margin-bottom:8px;">🌐 1-Click Massive FOSS DNS Lists (sends directly to AdGuard Home for all Wi-Fi + PCs):</strong>
+        <div class="chip-list" id="wsAdguardListButtons"></div>
+      </div>
+
+      <div style="padding-top:12px;border-top:1px solid var(--border);">
+        <strong style="font-size:13px;display:block;margin-bottom:8px;">🔗 Import Custom Blocklist URL (.txt / GitHub Raw / Adblock / Hosts):</strong>
+        <div class="inline-controls" style="flex-wrap:wrap;gap:8px;">
+          <input type="text" id="wsImportName" placeholder="List Name (e.g. Custom Adult List)" style="width:200px;" />
+          <input type="url" id="wsImportUrl" placeholder="https://raw.githubusercontent.com/.../list.txt" style="flex:1;min-width:260px;" />
+          <select id="wsImportTarget" style="width:auto;">
+            <option value="adguard">AdGuard Home (Large DNS List)</option>
+            <option value="browser_words">Browser Blocked Words (max 250)</option>
+            <option value="browser_urls">Browser Blocked URLs (max 250)</option>
+          </select>
+          <button class="btn btn-sm btn-primary" id="btnWsImportUrl" type="button">⬇️ Import &amp; Apply</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
         <h2 class="section-title">🚀 1-Click Manual Rollout Scripts (Linux &amp; Windows)</h2>
         <div class="inline-controls">
           <button class="btn btn-sm btn-primary" id="btnWsScriptLinux" type="button">🐧 Linux (.sh)</button>
@@ -2270,6 +2303,38 @@ tr:hover td { background: var(--bg-hover); }
 
     renderWsWordChips();
 
+    const packs = data.category_packs || [];
+    $("wsPackButtons").innerHTML = packs.map(p => `
+      <button class="btn btn-sm" type="button" data-ws-pack="${esc(p.id)}">➕ ${esc(p.title)} (${p.words_count}w${p.urls_count ? `/${p.urls_count}u` : ""})</button>
+    `).join("");
+    $("wsPackButtons").querySelectorAll("[data-ws-pack]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const pid = btn.getAttribute("data-ws-pack");
+        try {
+          const r = await api("/api/webshield/pack", { method: "POST", body: JSON.stringify({ pack_id: pid }) });
+          toast(`Added pack "${r.pack}" (rev ${r.config?.revision || "-"}) — pushing to all PCs!`);
+          await loadWebShield();
+        } catch (err) { toast(err.message, true); }
+      });
+    });
+
+    const agLists = data.recommended_adguard_lists || [];
+    $("wsAdguardListButtons").innerHTML = agLists.map(l => `
+      <button class="btn btn-sm" type="button" data-ws-agurl="${esc(l.url)}" data-ws-agname="${esc(l.name)}" title="${esc(l.desc)}">🛡️ + ${esc(l.name)}</button>
+    `).join("");
+    $("wsAdguardListButtons").querySelectorAll("[data-ws-agurl]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const url = btn.getAttribute("data-ws-agurl");
+        const name = btn.getAttribute("data-ws-agname");
+        btn.disabled = true;
+        try {
+          const r = await api("/api/webshield/import-url", { method: "POST", body: JSON.stringify({ url, name, target: "adguard" }) });
+          toast(`${name}: ${r.message || "Added to AdGuard Home!"}`);
+        } catch (err) { toast(err.message, true); }
+        finally { btn.disabled = false; }
+      });
+    });
+
     const eps = data.endpoints || [];
     $("wsEndpointsBody").innerHTML = eps.length
       ? eps.map(e => `
@@ -2344,6 +2409,29 @@ tr:hover td { background: var(--bg-hover); }
   $("btnWsCopyScript").addEventListener("click", () => {
     navigator.clipboard?.writeText($("wsScriptBox").textContent || "");
     toast(`Copied ${wsState.scriptOs === "windows" ? "Windows PowerShell" : "Linux Bash"} WebShield script!`);
+  });
+
+  $("btnWsImportUrl").addEventListener("click", async () => {
+    const url = ($("wsImportUrl").value || "").trim();
+    const name = ($("wsImportName").value || "").trim() || "CSI Custom List";
+    const target = $("wsImportTarget").value;
+    if (!url) return toast("Please enter a valid http/https blocklist URL", true);
+    const btn = $("btnWsImportUrl");
+    btn.disabled = true;
+    try {
+      const r = await api("/api/webshield/import-url", {
+        method: "POST",
+        body: JSON.stringify({ url, name, target }),
+      });
+      if (target === "adguard") {
+        toast(`AdGuard Home: ${r.message || "Blocklist added!"}`);
+      } else {
+        toast(`Imported ${r.imported_count} entries (rev ${r.config?.revision || "-"}) — pushing to all PCs!`);
+        await loadWebShield();
+      }
+      $("wsImportUrl").value = "";
+    } catch (err) { toast(err.message, true); }
+    finally { btn.disabled = false; }
   });
 
   // ---------- Auth & Boot ----------

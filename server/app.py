@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 from connectors import (
     _is_office_lan_ip,
     activitywatch_status,
+    adguard_add_blocklist_url,
     adguard_summary,
     adguard_toggle_policy,
     meshcentral_status,
@@ -47,13 +48,16 @@ from installer_builder import (
     build_windows_bat,
 )
 from webshield import (
+    CATEGORY_PACKS as WEBSHIELD_PACKS,
     PRESET_PROFILES as WEBSHIELD_PRESETS,
+    RECOMMENDED_ADGUARD_LISTS as WEBSHIELD_ADGUARD_LISTS,
     build_agent_payload as build_webshield_agent_payload,
     build_chromium_policy,
     build_firefox_policy,
     build_linux_sync_script as build_webshield_linux_script,
     build_windows_sync_script as build_webshield_windows_script,
     normalize_webshield_config,
+    parse_remote_list_text,
 )
 
 APP_TITLE = "CSI WatchTower"
@@ -2033,6 +2037,11 @@ async def api_get_webshield() -> dict[str, Any]:
         "endpoints": endpoints,
         "firefox_rule_count": len((build_firefox_policy(cfg).get("policies") or {}).get("WebsiteFilter", {}).get("Block", [])),
         "chromium_rule_count": len(build_chromium_policy(cfg).get("URLBlocklist", [])),
+        "category_packs": [
+            {"id": pid, "title": p["title"], "words_count": len(p.get("words") or []), "urls_count": len(p.get("urls") or [])}
+            for pid, p in WEBSHIELD_PACKS.items()
+        ],
+        "recommended_adguard_lists": WEBSHIELD_ADGUARD_LISTS,
     }
 
 
@@ -2074,4 +2083,69 @@ async def api_webshield_windows_script() -> PlainTextResponse:
         build_webshield_windows_script(cfg),
         headers={"Content-Disposition": 'inline; filename="csi-webshield-windows.ps1"'},
     )
+
+
+class WebShieldPackRequest(BaseModel):
+    pack_id: str = Field(..., min_length=1, max_length=64)
+
+
+class WebShieldImportUrlRequest(BaseModel):
+    url: str = Field(..., min_length=8, max_length=500)
+    name: str = Field(default="CSI Custom List", max_length=120)
+    target: str = Field(default="adguard", pattern="^(adguard|browser_words|browser_urls)$")
+
+
+@app.post("/api/webshield/pack", dependencies=[Depends(require_auth)])
+async def api_webshield_apply_pack(req: WebShieldPackRequest) -> dict[str, Any]:
+    pack = WEBSHIELD_PACKS.get(req.pack_id)
+    if not pack:
+        raise HTTPException(status_code=404, detail="Unknown category pack")
+    cfg = _get_webshield_config()
+    cfg["blocked_words"] = list(cfg.get("blocked_words") or []) + list(pack.get("words") or [])
+    cfg["blocked_urls"] = list(cfg.get("blocked_urls") or []) + list(pack.get("urls") or [])
+    saved = _save_webshield_config(cfg)
+    _log_audit(AUTH_USER, "webshield_pack", req.pack_id, f"words={len(saved['blocked_words'])} urls={len(saved['blocked_urls'])} rev={saved['revision']}")
+    return {"status": "ok", "config": saved, "pack": pack["title"]}
+
+
+@app.post("/api/webshield/import-url", dependencies=[Depends(require_auth)])
+async def api_webshield_import_url(req: WebShieldImportUrlRequest) -> dict[str, Any]:
+    url = req.url.strip()
+    if not (url.startswith("https://") or url.startswith("http://")):
+        raise HTTPException(status_code=400, detail="URL must start with http:// or https://")
+
+    if req.target == "adguard":
+        conns = _get_connectors()
+        try:
+            res = await adguard_add_blocklist_url(conns["adguard"], req.name, url)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc))
+        _log_audit(AUTH_USER, "webshield_adguard_list", req.name, url)
+        return {"status": "ok", "target": "adguard", "message": res.get("message") or "Added to AdGuard Home"}
+
+    # Fetch remote text list and merge into browser policy (capped to protect Firefox 1000-rule limit)
+    try:
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+            r = await client.get(url)
+            if r.status_code >= 400:
+                raise HTTPException(status_code=502, detail=f"Failed to fetch list (HTTP {r.status_code})")
+            body = r.text
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to download list: {exc}")
+
+    mode = "words" if req.target == "browser_words" else "urls"
+    entries = parse_remote_list_text(body, mode=mode, limit=250)
+    if not entries:
+        raise HTTPException(status_code=400, detail="No valid entries found in the provided list URL")
+
+    cfg = _get_webshield_config()
+    if mode == "words":
+        cfg["blocked_words"] = list(cfg.get("blocked_words") or []) + entries
+    else:
+        cfg["blocked_urls"] = list(cfg.get("blocked_urls") or []) + entries
+    saved = _save_webshield_config(cfg)
+    _log_audit(AUTH_USER, "webshield_import_url", req.target, f"added={len(entries)} rev={saved['revision']} url={url}")
+    return {"status": "ok", "target": req.target, "imported_count": len(entries), "config": saved}
 

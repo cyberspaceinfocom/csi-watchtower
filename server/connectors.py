@@ -161,6 +161,24 @@ async def adguard_toggle_policy(cfg: dict[str, Any], action: str, enabled: bool 
         return {"status": "ok", "action": action, "enabled": enabled}
 
 
+async def adguard_add_blocklist_url(cfg: dict[str, Any], name: str, list_url: str) -> dict[str, Any]:
+    url = (cfg.get("url") or "").strip().rstrip("/")
+    user = (cfg.get("username") or "").strip()
+    pw = (cfg.get("password") or "").strip()
+    if not url:
+        raise ValueError("AdGuard Home URL not configured")
+    headers = {"Authorization": _b64_basic(user, pw)} if user else {}
+    async with await _client(timeout=20.0) as c:
+        r = await c.post(
+            f"{url}/control/filtering/add_url",
+            headers=headers,
+            json={"name": name.strip() or "CSI Custom List", "url": list_url.strip(), "whitelist": False},
+        )
+        if r.status_code >= 400:
+            raise ValueError(f"AdGuard API error {r.status_code}: {r.text[:200]}")
+        return {"status": "ok", "message": r.text.strip() or "Added to AdGuard Home"}
+
+
 # ---------- 2. Wazuh SIEM (Manager :55000 & Indexer :9200) ----------
 
 async def wazuh_summary(cfg: dict[str, Any]) -> dict[str, Any]:

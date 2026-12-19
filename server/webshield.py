@@ -76,6 +76,117 @@ PRESET_PROFILES: dict[str, dict[str, Any]] = {
     },
 }
 
+# 1-Click Curated FOSS Category Packs (Browser-safe sizes)
+CATEGORY_PACKS: dict[str, dict[str, Any]] = {
+    "adult_extended": {
+        "title": "Adult & NSFW Extended",
+        "words": [
+            "porn", "xxx", "xvideos", "xnxx", "pornhub", "xhamster", "redtube", "youporn",
+            "brazzers", "onlyfans", "chaturbate", "hentai", "nude", "naked", "erotic",
+            "nsfw", "sex", "stripchat", "cam4", "bongacams", "livejasmin", "spankbang",
+            "eporner", "tnaflix", "tube8", "javhd", "rule34", "fap", "milf", "escort",
+        ],
+        "urls": [],
+    },
+    "gambling": {
+        "title": "Gambling, Betting & Fantasy",
+        "words": [
+            "gambling", "betting", "casino", "satta", "dream11", "rummy", "poker",
+            "1xbet", "parimatch", "bet365", "betway", "stake", "teenpatti", "matka",
+            "mpl", "my11circle", "winzo", "lotto",
+        ],
+        "urls": [],
+    },
+    "reels_shorts": {
+        "title": "Shorts, Reels & TikTok",
+        "words": ["tiktok"],
+        "urls": [
+            "youtube.com/shorts",
+            "instagram.com/reels",
+            "facebook.com/reel",
+            "tiktok.com",
+            "snapchat.com",
+        ],
+    },
+    "piracy_torrent": {
+        "title": "Torrent & Piracy",
+        "words": [
+            "torrent", "thepiratebay", "1337x", "yts", "rarbg", "nyaa", "fitgirl",
+            "crackwatch", "warez", "keygen", "fzmovies", "filmyzilla", "vegamovies",
+        ],
+        "urls": [],
+    },
+    "dating": {
+        "title": "Dating & Random Chat",
+        "words": ["tinder", "bumble", "badoo", "omegle", "ometv", "chatroulette", "grindr", "hinge"],
+        "urls": [],
+    },
+}
+
+# Recommended Large FOSS DNS Lists (routed to AdGuard Home so Firefox's 1000-rule cap is never exceeded)
+RECOMMENDED_ADGUARD_LISTS: list[dict[str, str]] = [
+    {
+        "id": "hagezi_nsfw",
+        "name": "HaGeZi NSFW / Adult Blocklist",
+        "url": "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/nsfw.txt",
+        "desc": "Massive FOSS adult & porn domain blocklist (AdGuard Home)",
+    },
+    {
+        "id": "hagezi_gambling",
+        "name": "HaGeZi Gambling Blocklist",
+        "url": "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/gambling.txt",
+        "desc": "Blocks gambling, betting & casino domains network-wide",
+    },
+    {
+        "id": "hagezi_doh_vpn",
+        "name": "HaGeZi DoH / VPN / Proxy Bypass",
+        "url": "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/doh-vpn-proxy-bypass.txt",
+        "desc": "Prevents DoH & VPN DNS filter bypass on phones & PCs",
+    },
+    {
+        "id": "oisd_nsfw",
+        "name": "OISD NSFW Blocklist",
+        "url": "https://nsfw.oisd.nl/",
+        "desc": "Low false-positive adult domain list for AdGuard Home",
+    },
+]
+
+
+def parse_remote_list_text(text: str, *, mode: str = "words", limit: int = 250) -> list[str]:
+    """Parse plain text, hosts, or adblock-style lines into clean words or domain/URL entries."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(("#", "!", "//", ";")):
+            continue
+        # Strip inline comments
+        line = re.split(r"\s+[#!]", line, maxsplit=1)[0].strip()
+        # Handle hosts format: "0.0.0.0 example.com" or "127.0.0.1 example.com"
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] in ("0.0.0.0", "127.0.0.1", "::", "::1"):
+            line = parts[1].strip()
+        # Handle adblock format: "||example.com^"
+        if line.startswith("||"):
+            line = line[2:]
+        line = line.split("^", 1)[0].strip().lower()
+        line = re.sub(r"^https?://", "", line).strip("/")
+        if not line or line in ("localhost", "localhost.localdomain"):
+            continue
+        if mode == "words":
+            line = line.strip("*/ ")
+            if not line or len(line) > 64 or " " in line:
+                continue
+        else:
+            if len(line) > 200 or " " in line:
+                continue
+        if line not in seen:
+            seen.add(line)
+            out.append(line)
+            if len(out) >= limit:
+                break
+    return out
+
 
 def _clean_token_list(items: Any, *, is_word: bool = True) -> list[str]:
     if isinstance(items, str):
