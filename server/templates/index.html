@@ -607,6 +607,7 @@ tr:hover td { background: var(--bg-hover); }
   <button class="nav-tab" data-tab="activity" type="button">👥 Staff Activity</button>
   <button class="nav-tab" data-tab="endpoints" type="button">💻 Endpoints &amp; Remote</button>
   <button class="nav-tab" data-tab="network" type="button">🌐 Network &amp; AdGuard</button>
+  <button class="nav-tab" data-tab="webshield" type="button">🔒 WebShield</button>
   <button class="nav-tab" data-tab="security" type="button">🛡️ Wazuh &amp; DLP</button>
   <button class="nav-tab" data-tab="settings" type="button">⚙️ Policies &amp; Rollout</button>
 </nav>
@@ -850,6 +851,106 @@ tr:hover td { background: var(--bg-hover); }
           <tbody id="lanDevicesBody">
             <tr><td colspan="8" class="empty-state">Loading LAN devices...</td></tr>
           </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4B: CSI WEBSHIELD (CENTRALIZED WORD / URL & PARENTAL FILTER) -->
+  <section class="tab-panel" id="tab-webshield">
+    <div class="card">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">🔒 CSI WebShield — Centralized Browser Word/URL &amp; Parental Filter</h2>
+          <div class="muted" style="font-size:12px;">100% FOSS browser-level word &amp; URL blocking for Firefox, Chrome, Brave &amp; Edge (auto-synced to WatchTower endpoints)</div>
+        </div>
+        <div class="inline-controls">
+          <span id="wsStatusBadge" class="badge b-muted">Loading...</span>
+          <button class="btn btn-sm" id="btnWsPresetParental" type="button">🛡️ Standard Parental</button>
+          <button class="btn btn-sm" id="btnWsPresetStrict" type="button">🏢 Strict Office</button>
+          <button class="btn btn-sm" id="btnRefreshWebShield" type="button">🔄 Refresh</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">WebShield Engine</div><div class="kpi-value" id="wsKpiState">-</div><div class="kpi-sub" id="wsKpiRev">Revision: -</div></div>
+        <div class="kpi-card"><div class="kpi-label">Blocked Words</div><div class="kpi-value" id="wsKpiWords">-</div><div class="kpi-sub">Search &amp; URL keyword rules</div></div>
+        <div class="kpi-card"><div class="kpi-label">Blocked URLs</div><div class="kpi-value" id="wsKpiUrls">-</div><div class="kpi-sub">Exact domains / paths</div></div>
+        <div class="kpi-card"><div class="kpi-label">Browser Rules Active</div><div class="kpi-value" id="wsKpiRules">-</div><div class="kpi-sub" id="wsKpiAg">AdGuard Parental: -</div></div>
+      </div>
+
+      <div class="toggle-grid" style="margin-top:12px;">
+        <div class="toggle-card">
+          <div><strong>Master WebShield Filter</strong><div class="muted" style="font-size:11.5px;">Enforce blocked words &amp; URLs on PCs</div></div>
+          <label class="inline-controls"><input type="checkbox" id="wsEnabledChk" checked /> <span>Enabled</span></label>
+        </div>
+        <div class="toggle-card">
+          <div><strong>Lock DNS-over-HTTPS (DoH) OFF</strong><div class="muted" style="font-size:11.5px;">Prevent bypassing AdGuard / OPNsense</div></div>
+          <label class="inline-controls"><input type="checkbox" id="wsLockDohChk" checked /> <span>Locked OFF</span></label>
+        </div>
+        <div class="toggle-card">
+          <div><strong>Force Google SafeSearch</strong><div class="muted" style="font-size:11.5px;">Chrome / Edge / Brave managed policy</div></div>
+          <label class="inline-controls"><input type="checkbox" id="wsSafeSearchChk" checked /> <span>Forced</span></label>
+        </div>
+        <div class="toggle-card">
+          <div><strong>YouTube Restricted Mode</strong><div class="muted" style="font-size:11.5px;">Browser-enforced YouTube filter</div></div>
+          <select id="wsYoutubeSelect" style="width:auto;min-width:120px;">
+            <option value="0">Off</option>
+            <option value="1">Moderate</option>
+            <option value="2">Strict</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top:16px;">
+        <div class="section-head" style="margin-bottom:8px;">
+          <strong style="font-size:13.5px;">🚫 Blocked Words (blocks Google/Bing searches &amp; any URL containing these words)</strong>
+          <div class="inline-controls">
+            <input type="text" id="wsNewWordInput" placeholder="Add word (e.g. gambling, betting)..." style="width:240px;" />
+            <button class="btn btn-sm btn-primary" id="btnWsAddWord" type="button">➕ Add Word</button>
+          </div>
+        </div>
+        <div class="chip-list" id="wsWordChips"></div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:16px;">
+        <div>
+          <label style="display:block;font-weight:600;font-size:13px;margin-bottom:6px;">🌐 Blocked URLs / Paths (one per line)</label>
+          <textarea id="wsBlockedUrls" rows="4" placeholder="youtube.com/shorts&#10;instagram.com/reels&#10;facebook.com/reel" style="width:100%;font-family:var(--mono);font-size:12px;"></textarea>
+        </div>
+        <div>
+          <label style="display:block;font-weight:600;font-size:13px;margin-bottom:6px;">✅ Allowlist / Exceptions (one per line)</label>
+          <textarea id="wsAllowUrls" rows="4" placeholder="cyberspaceinfocom.com&#10;docs.google.com" style="width:100%;font-family:var(--mono);font-size:12px;"></textarea>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <button class="btn btn-primary" id="btnWsSave" type="button">💾 Save &amp; Push to All PCs</button>
+        <span class="muted" style="font-size:12px;">Connected Linux/Windows WatchTower agents auto-sync on next heartbeat (~30s). Restart browser to apply new words.</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">🚀 1-Click Manual Rollout Scripts (Linux &amp; Windows)</h2>
+        <div class="inline-controls">
+          <button class="btn btn-sm btn-primary" id="btnWsScriptLinux" type="button">🐧 Linux (.sh)</button>
+          <button class="btn btn-sm" id="btnWsScriptWindows" type="button">🪟 Windows (.ps1)</button>
+          <button class="btn btn-sm" id="btnWsCopyScript" type="button">📋 Copy Script</button>
+        </div>
+      </div>
+      <div class="muted" style="font-size:12px;margin-bottom:8px;">Use on any new Linux Mint/Ubuntu or Windows 10/11 PC (or paste in MeshCentral Terminal).</div>
+      <pre id="wsScriptBox" style="max-height:240px;overflow:auto;padding:12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:11.5px;white-space:pre-wrap;">Loading script...</pre>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <h2 class="section-title">💻 Protected Endpoints</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Status</th><th>Hostname</th><th>IP Address</th><th>OS</th><th>Policy Target</th></tr></thead>
+          <tbody id="wsEndpointsBody"><tr><td colspan="5" class="empty-state">Loading endpoints...</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -1350,6 +1451,7 @@ tr:hover td { background: var(--bg-hover); }
       else if (state.tab === "activity") await loadActivity();
       else if (state.tab === "endpoints") await loadEndpoints();
       else if (state.tab === "network") await loadNetwork();
+      else if (state.tab === "webshield") await loadWebShield();
       else if (state.tab === "security") await loadSecurity();
       else if (state.tab === "settings") await loadSettings();
     } catch (err) {
@@ -2101,6 +2203,147 @@ tr:hover td { background: var(--bg-hover); }
       toast("Productivity rule added");
       loadSettings();
     } catch (err) { toast(err.message, true); }
+  });
+
+  // ---------- Tab 4B: CSI WebShield ----------
+  const wsState = {
+    words: [],
+    scriptOs: "linux",
+  };
+
+  function renderWsWordChips() {
+    const box = $("wsWordChips");
+    if (!wsState.words.length) {
+      box.innerHTML = `<span class="muted" style="font-size:12px;">No blocked words configured.</span>`;
+      return;
+    }
+    box.innerHTML = wsState.words.map(w => `
+      <span class="chip active" style="cursor:pointer;" data-ws-rm="${esc(w)}" title="Click to remove">${esc(w)} ✕</span>
+    `).join("");
+    box.querySelectorAll("[data-ws-rm]").forEach(el => {
+      el.addEventListener("click", () => {
+        const target = el.getAttribute("data-ws-rm");
+        wsState.words = wsState.words.filter(x => x !== target);
+        renderWsWordChips();
+        $("wsKpiWords").textContent = String(wsState.words.length);
+      });
+    });
+  }
+
+  async function loadWebShieldScript(osType) {
+    wsState.scriptOs = osType || wsState.scriptOs || "linux";
+    $("btnWsScriptLinux").classList.toggle("btn-primary", wsState.scriptOs === "linux");
+    $("btnWsScriptWindows").classList.toggle("btn-primary", wsState.scriptOs === "windows");
+    try {
+      const txt = await api(`/api/webshield/script/${wsState.scriptOs}`);
+      $("wsScriptBox").textContent = txt;
+    } catch (err) {
+      $("wsScriptBox").textContent = `Error: ${err.message}`;
+    }
+  }
+
+  async function loadWebShield() {
+    const data = await api("/api/webshield");
+    const cfg = data.config || {};
+    wsState.words = Array.isArray(cfg.blocked_words) ? [...cfg.blocked_words] : [];
+    $("wsEnabledChk").checked = !!cfg.enabled;
+    $("wsLockDohChk").checked = !!cfg.lock_doh;
+    $("wsSafeSearchChk").checked = !!cfg.force_safesearch;
+    $("wsYoutubeSelect").value = String(cfg.youtube_restrict ?? 1);
+    $("wsBlockedUrls").value = (cfg.blocked_urls || []).join("\n");
+    $("wsAllowUrls").value = (cfg.allow_urls || []).join("\n");
+
+    $("wsKpiState").textContent = cfg.enabled ? "ACTIVE" : "PAUSED";
+    $("wsKpiRev").textContent = `Revision: ${cfg.revision || "-"}`;
+    $("wsKpiWords").textContent = String(wsState.words.length);
+    $("wsKpiUrls").textContent = String((cfg.blocked_urls || []).length);
+    $("wsKpiRules").textContent = `${data.firefox_rule_count || 0} FF / ${data.chromium_rule_count || 0} CH`;
+
+    const badge = $("wsStatusBadge");
+    badge.textContent = cfg.enabled ? "Protected" : "Paused";
+    badge.className = "badge " + (cfg.enabled ? "b-green" : "b-amber");
+
+    const ag = data.adguard || {};
+    $("wsKpiAg").textContent = ag.online
+      ? `AdGuard Parental: ${ag.parental_enabled ? "ON" : "OFF"} | SafeSearch: ${ag.safesearch_enabled ? "ON" : "OFF"}`
+      : "AdGuard: Offline";
+
+    renderWsWordChips();
+
+    const eps = data.endpoints || [];
+    $("wsEndpointsBody").innerHTML = eps.length
+      ? eps.map(e => `
+          <tr>
+            <td><span class="badge ${e.online ? "b-green" : "b-muted"}">${e.online ? "Online" : "Offline"}</span></td>
+            <td><strong>${esc(e.hostname)}</strong></td>
+            <td class="mono">${esc(e.ip)}</td>
+            <td>${esc(e.os)}</td>
+            <td class="muted">Firefox + Chrome/Brave/Edge (rev ${esc(cfg.revision || "-")})</td>
+          </tr>
+        `).join("")
+      : `<tr><td colspan="5" class="empty-state">No endpoints enrolled yet</td></tr>`;
+
+    await loadWebShieldScript(wsState.scriptOs);
+  }
+
+  function addWsWordFromInput() {
+    const raw = ($("wsNewWordInput").value || "").trim().toLowerCase();
+    if (!raw) return;
+    raw.split(/[\n,;]+/).map(s => s.trim().replace(/^[*\/]+|[*\/]+$/g, "")).filter(Boolean).forEach(w => {
+      if (!wsState.words.includes(w)) wsState.words.push(w);
+    });
+    $("wsNewWordInput").value = "";
+    renderWsWordChips();
+    $("wsKpiWords").textContent = String(wsState.words.length);
+  }
+  $("btnWsAddWord").addEventListener("click", addWsWordFromInput);
+  $("wsNewWordInput").addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); addWsWordFromInput(); }
+  });
+
+  $("btnWsSave").addEventListener("click", async () => {
+    try {
+      const blockedUrls = $("wsBlockedUrls").value.split("\n").map(s => s.trim()).filter(Boolean);
+      const allowUrls = $("wsAllowUrls").value.split("\n").map(s => s.trim()).filter(Boolean);
+      const res = await api("/api/webshield", {
+        method: "PUT",
+        body: JSON.stringify({
+          enabled: $("wsEnabledChk").checked,
+          lock_doh: $("wsLockDohChk").checked,
+          force_safesearch: $("wsSafeSearchChk").checked,
+          youtube_restrict: Number($("wsYoutubeSelect").value) || 0,
+          blocked_words: wsState.words,
+          blocked_urls: blockedUrls,
+          allow_urls: allowUrls,
+        }),
+      });
+      toast(`CSI WebShield saved (rev ${res.config?.revision || "-"}) — pushing to all agents!`);
+      await loadWebShield();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("btnWsPresetParental").addEventListener("click", async () => {
+    try {
+      await api("/api/webshield/preset", { method: "POST", body: JSON.stringify({ preset: "standard_parental" }) });
+      toast("Applied Standard Parental preset!");
+      await loadWebShield();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("btnWsPresetStrict").addEventListener("click", async () => {
+    try {
+      await api("/api/webshield/preset", { method: "POST", body: JSON.stringify({ preset: "strict_office" }) });
+      toast("Applied Strict Office preset!");
+      await loadWebShield();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("btnRefreshWebShield").addEventListener("click", loadWebShield);
+  $("btnWsScriptLinux").addEventListener("click", () => loadWebShieldScript("linux"));
+  $("btnWsScriptWindows").addEventListener("click", () => loadWebShieldScript("windows"));
+  $("btnWsCopyScript").addEventListener("click", () => {
+    navigator.clipboard?.writeText($("wsScriptBox").textContent || "");
+    toast(`Copied ${wsState.scriptOs === "windows" ? "Windows PowerShell" : "Linux Bash"} WebShield script!`);
   });
 
   // ---------- Auth & Boot ----------

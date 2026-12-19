@@ -46,6 +46,15 @@ from installer_builder import (
     build_macos_command,
     build_windows_bat,
 )
+from webshield import (
+    PRESET_PROFILES as WEBSHIELD_PRESETS,
+    build_agent_payload as build_webshield_agent_payload,
+    build_chromium_policy,
+    build_firefox_policy,
+    build_linux_sync_script as build_webshield_linux_script,
+    build_windows_sync_script as build_webshield_windows_script,
+    normalize_webshield_config,
+)
 
 APP_TITLE = "CSI WatchTower"
 APP_VERSION = "2.0.1"
@@ -767,6 +776,7 @@ async def agent_heartbeat(req: HeartbeatRequest) -> dict[str, Any]:
             pol_row = conn.execute("SELECT * FROM policies WHERE group_name = 'default'").fetchone()
         pol = dict(pol_row) if pol_row else {}
         pol["watched_folders"] = json.loads(pol.get("watched_folders_json") or "[]")
+        pol["webshield"] = build_webshield_agent_payload(_get_webshield_config())
 
     for tmsg in tamper_alerts:
         asyncio.create_task(_send_alert_notification("Agent Tamper Detected", tmsg))
@@ -1033,7 +1043,10 @@ async def api_list_endpoints() -> dict[str, Any]:
         r["hardware"] = json.loads(r.pop("hardware_json", "{}") or "{}")
         r["top_processes"] = json.loads(r.pop("top_procs_json", "[]") or "[]")
         r["installed_apps_count"] = app_counts.get(r["id"], 0)
-        r["mesh_url"] = f"{mesh_pub.rstrip('/')}/?gotonode={r['mesh_node_id']}" if (mesh_pub and r.get("mesh_node_id")) else mesh_pub
+        nid = str(r.get("mesh_node_id") or "").strip()
+        if nid.startswith("node//"):
+            nid = nid[len("node//"):]
+        r["mesh_url"] = f"{mesh_pub.rstrip('/')}/?gotonode={nid}&viewmode=11" if (mesh_pub and nid) else mesh_pub
         out.append(r)
     return {"status": "ok", "endpoints": out}
 
@@ -1528,10 +1541,14 @@ apt-get update -qq
 apt-get install -y -qq ufw fail2ban clamav clamav-freshclam auditd audispd-plugins unattended-upgrades rsyslog systemd-timesyncd >/dev/null
 apt-get purge -y -qq telnet inetutils-telnet 2>/dev/null || true
 
-echo "[2/8] Configuring UFW Firewall (Deny Incoming, Allow Outgoing, LAN SSH)..."
+echo "[2/8] Configuring UFW Firewall (Deny Incoming, Allow Outgoing, LAN SSH/KVM/RustDesk)..."
 ufw --force default deny incoming >/dev/null
 ufw --force default allow outgoing >/dev/null
 ufw allow from {lan_prefix} to any port 22 proto tcp comment 'Office LAN SSH' >/dev/null
+ufw allow from {lan_prefix} to any port 24800 proto tcp comment 'Barrier KVM LAN TCP' >/dev/null
+ufw allow from {lan_prefix} to any port 24800 proto udp comment 'Barrier KVM LAN UDP' >/dev/null
+ufw allow from {lan_prefix} to any port 21115:21119 proto tcp comment 'RustDesk LAN TCP' >/dev/null
+ufw allow from {lan_prefix} to any port 21116 proto udp comment 'RustDesk LAN UDP' >/dev/null
 ufw --force enable >/dev/null
 
 echo "[3/8] Enabling Fail2Ban, ClamAV Freshclam, AppArmor & Unattended Security Updates..."
@@ -1953,3 +1970,108 @@ echo "  Logs:      journalctl -u csi-watchtower-agent -f"
 echo "  Uninstall: sudo systemctl disable --now csi-watchtower-agent && sudo rm -rf /etc/systemd/system/csi-watchtower-agent.service $INSTALL_DIR"
 """
     return PlainTextResponse(script)
+
+
+# ---------------------------------------------------------------------------
+# CSI WebShield — Centralized Browser Word/URL Filter & Parental Control
+# ---------------------------------------------------------------------------
+
+
+def _get_webshield_config() -> dict[str, Any]:
+    raw = _get_setting("webshield_config", "")
+    if raw:
+        try:
+            return normalize_webshield_config(json.loads(raw))
+        except Exception:
+            pass
+    cfg = normalize_webshield_config(None)
+    _set_setting("webshield_config", json.dumps(cfg))
+    return cfg
+
+
+def _save_webshield_config(raw: dict[str, Any]) -> dict[str, Any]:
+    cfg = normalize_webshield_config(raw)
+    _set_setting("webshield_config", json.dumps(cfg))
+    return cfg
+
+
+class WebShieldUpdateRequest(BaseModel):
+    enabled: bool = True
+    lock_doh: bool = True
+    force_safesearch: bool = True
+    youtube_restrict: int = Field(default=1, ge=0, le=2)
+    blocked_words: list[str] = Field(default_factory=list)
+    blocked_urls: list[str] = Field(default_factory=list)
+    allow_urls: list[str] = Field(default_factory=list)
+
+
+class WebShieldPresetRequest(BaseModel):
+    preset: str = Field(..., pattern="^(standard_parental|strict_office)$")
+
+
+@app.get("/api/webshield", dependencies=[Depends(require_auth)])
+async def api_get_webshield() -> dict[str, Any]:
+    cfg = _get_webshield_config()
+    conns = _get_connectors()
+    ag_res = await adguard_summary(conns["adguard"])
+    with _db() as conn:
+        ep_rows = [dict(r) for r in conn.execute("SELECT id, hostname, ip, os, last_seen_at FROM endpoints ORDER BY hostname").fetchall()]
+    endpoints = [
+        {
+            "id": r["id"],
+            "hostname": r["hostname"],
+            "ip": r["ip"],
+            "os": r["os"],
+            "online": _endpoint_online(r["last_seen_at"]),
+        }
+        for r in ep_rows
+    ]
+    return {
+        "status": "ok",
+        "config": cfg,
+        "adguard": ag_res,
+        "endpoints": endpoints,
+        "firefox_rule_count": len((build_firefox_policy(cfg).get("policies") or {}).get("WebsiteFilter", {}).get("Block", [])),
+        "chromium_rule_count": len(build_chromium_policy(cfg).get("URLBlocklist", [])),
+    }
+
+
+@app.put("/api/webshield", dependencies=[Depends(require_auth)])
+async def api_update_webshield(req: WebShieldUpdateRequest) -> dict[str, Any]:
+    cfg = _save_webshield_config(req.model_dump())
+    _log_audit(
+        AUTH_USER,
+        "webshield_update",
+        "webshield",
+        f"enabled={cfg['enabled']} words={len(cfg['blocked_words'])} urls={len(cfg['blocked_urls'])} rev={cfg['revision']}",
+    )
+    return {"status": "ok", "config": cfg}
+
+
+@app.post("/api/webshield/preset", dependencies=[Depends(require_auth)])
+async def api_webshield_preset(req: WebShieldPresetRequest) -> dict[str, Any]:
+    preset_cfg = WEBSHIELD_PRESETS.get(req.preset)
+    if not preset_cfg:
+        raise HTTPException(status_code=400, detail="Unknown preset")
+    cfg = _save_webshield_config(preset_cfg)
+    _log_audit(AUTH_USER, "webshield_preset", req.preset, f"rev={cfg['revision']}")
+    return {"status": "ok", "config": cfg}
+
+
+@app.get("/api/webshield/script/linux", dependencies=[Depends(require_auth)])
+async def api_webshield_linux_script() -> PlainTextResponse:
+    cfg = _get_webshield_config()
+    return PlainTextResponse(
+        build_webshield_linux_script(cfg),
+        headers={"Content-Disposition": 'inline; filename="csi-webshield-linux.sh"'},
+    )
+
+
+@app.get("/api/webshield/script/windows", dependencies=[Depends(require_auth)])
+async def api_webshield_windows_script() -> PlainTextResponse:
+    cfg = _get_webshield_config()
+    return PlainTextResponse(
+        build_webshield_windows_script(cfg),
+        headers={"Content-Disposition": 'inline; filename="csi-webshield-windows.ps1"'},
+    )
+

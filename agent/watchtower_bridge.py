@@ -762,6 +762,108 @@ def post_or_buffer(client: httpx.Client, buf: OfflineBuffer, server: str, header
     return None
 
 
+def sync_webshield_policy(ws_cfg: Any, state_dir: Path) -> None:
+    """Apply centralized CSI WebShield browser policies (Firefox + Chromium) when revision changes."""
+    if not isinstance(ws_cfg, dict):
+        return
+    rev = str(ws_cfg.get("revision") or "").strip()
+    if not rev:
+        return
+    rev_file = state_dir / "webshield_rev.txt"
+    try:
+        if rev_file.exists() and rev_file.read_text(encoding="utf-8").strip() == rev:
+            return
+    except Exception:
+        pass
+
+    ff_pol = ws_cfg.get("firefox_policy")
+    ch_pol = ws_cfg.get("chromium_policy")
+    applied = False
+
+    if sys.platform.startswith("linux"):
+        try:
+            if isinstance(ff_pol, dict):
+                ff_txt = json.dumps(ff_pol, indent=2) + "\n"
+                for target in (
+                    Path("/etc/firefox/policies/policies.json"),
+                    Path("/usr/lib/firefox/distribution/policies.json"),
+                ):
+                    try:
+                        if target.parent.name == "distribution" and not target.parent.exists():
+                            continue
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_text(ff_txt, encoding="utf-8")
+                        applied = True
+                    except PermissionError:
+                        pass
+            if isinstance(ch_pol, dict):
+                ch_txt = json.dumps(ch_pol, indent=2) + "\n"
+                for d in (
+                    Path("/etc/opt/chrome/policies/managed"),
+                    Path("/etc/chromium/policies/managed"),
+                    Path("/etc/brave/policies/managed"),
+                    Path("/etc/opt/edge/policies/managed"),
+                ):
+                    try:
+                        d.mkdir(parents=True, exist_ok=True)
+                        (d / "csi_webshield.json").write_text(ch_txt, encoding="utf-8")
+                        applied = True
+                    except PermissionError:
+                        pass
+        except Exception as exc:
+            print(f"[WatchTower Agent] WebShield Linux sync error: {exc}")
+
+    elif sys.platform.startswith("win"):
+        try:
+            if isinstance(ff_pol, dict):
+                ff_txt = json.dumps(ff_pol, indent=2) + "\n"
+                for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
+                    ff_root = Path(base) / "Mozilla Firefox"
+                    if ff_root.exists():
+                        dist = ff_root / "distribution"
+                        dist.mkdir(parents=True, exist_ok=True)
+                        (dist / "policies.json").write_text(ff_txt, encoding="utf-8")
+                        applied = True
+            if isinstance(ch_pol, dict):
+                import winreg  # type: ignore
+                for subkey in (
+                    r"SOFTWARE\Policies\Google\Chrome",
+                    r"SOFTWARE\Policies\Microsoft\Edge",
+                    r"SOFTWARE\Policies\BraveSoftware\Brave",
+                ):
+                    try:
+                        with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, subkey) as k:
+                            if "DnsOverHttpsMode" in ch_pol:
+                                winreg.SetValueEx(k, "DnsOverHttpsMode", 0, winreg.REG_SZ, str(ch_pol["DnsOverHttpsMode"]))
+                            if "ForceGoogleSafeSearch" in ch_pol:
+                                winreg.SetValueEx(k, "ForceGoogleSafeSearch", 0, winreg.REG_DWORD, 1 if ch_pol["ForceGoogleSafeSearch"] else 0)
+                            if "ForceYouTubeRestrict" in ch_pol:
+                                winreg.SetValueEx(k, "ForceYouTubeRestrict", 0, winreg.REG_DWORD, int(ch_pol["ForceYouTubeRestrict"]))
+                        for list_name in ("URLBlocklist", "URLAllowlist"):
+                            list_sub = f"{subkey}\\{list_name}"
+                            try:
+                                winreg.DeleteKey(winreg.HKEY_LOCAL_MACHINE, list_sub)
+                            except OSError:
+                                pass
+                            items = ch_pol.get(list_name) or []
+                            if items:
+                                with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, list_sub) as lk:
+                                    for idx, val in enumerate(items, 1):
+                                        winreg.SetValueEx(lk, str(idx), 0, winreg.REG_SZ, str(val))
+                        applied = True
+                    except PermissionError:
+                        pass
+        except Exception as exc:
+            print(f"[WatchTower Agent] WebShield Windows sync error: {exc}")
+
+    if applied:
+        try:
+            rev_file.write_text(rev, encoding="utf-8")
+            print(f"[WatchTower Agent] Applied CSI WebShield policy (rev {rev})")
+        except Exception:
+            pass
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="CSI WatchTower Upper-Layer Client Bridge Agent")
     ap.add_argument("--server", default=os.getenv("WATCHTOWER_SERVER", "http://127.0.0.1:8092"), help="CSI WatchTower Server URL")
@@ -804,6 +906,7 @@ def main() -> None:
             hb_res = post_or_buffer(client, buf, server, headers, "/api/agent/heartbeat", tel)
             if hb_res and isinstance(hb_res.get("policy"), dict):
                 policy = hb_res["policy"]
+                sync_webshield_policy(policy.get("webshield"), state_dir)
 
             # 3. Installed Software Inventory (on startup & every 6 hours)
             now_t = time.time()
