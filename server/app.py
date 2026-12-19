@@ -55,6 +55,7 @@ from webshield import (
     build_chromium_policy,
     build_firefox_policy,
     build_linux_sync_script as build_webshield_linux_script,
+    build_macos_sync_script as build_webshield_macos_script,
     build_windows_sync_script as build_webshield_windows_script,
     normalize_webshield_config,
     parse_remote_list_text,
@@ -2082,6 +2083,15 @@ async def api_webshield_windows_script() -> PlainTextResponse:
     return PlainTextResponse(
         build_webshield_windows_script(cfg),
         headers={"Content-Disposition": 'inline; filename="csi-webshield-windows.ps1"'},
+    )
+
+
+@app.get("/api/webshield/script/macos", dependencies=[Depends(require_auth)])
+async def api_webshield_macos_script() -> PlainTextResponse:
+    cfg = _get_webshield_config()
+    return PlainTextResponse(
+        build_webshield_macos_script(cfg),
+        headers={"Content-Disposition": 'inline; filename="csi-webshield-macos.sh"'},
     )
 
 

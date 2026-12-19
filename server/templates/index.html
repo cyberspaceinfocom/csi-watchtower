@@ -965,10 +965,11 @@ tr:hover td { background: var(--bg-hover); }
 
     <div class="card">
       <div class="section-head">
-        <h2 class="section-title">🚀 1-Click Manual Rollout Scripts (Linux &amp; Windows)</h2>
+        <h2 class="section-title">🚀 1-Click Manual Rollout Scripts (Linux, Windows &amp; macOS)</h2>
         <div class="inline-controls">
           <button class="btn btn-sm btn-primary" id="btnWsScriptLinux" type="button">🐧 Linux (.sh)</button>
           <button class="btn btn-sm" id="btnWsScriptWindows" type="button">🪟 Windows (.ps1)</button>
+          <button class="btn btn-sm" id="btnWsScriptMacos" type="button">🍎 macOS (.sh)</button>
           <button class="btn btn-sm" id="btnWsCopyScript" type="button">📋 Copy Script</button>
         </div>
       </div>
@@ -2267,6 +2268,7 @@ tr:hover td { background: var(--bg-hover); }
     wsState.scriptOs = osType || wsState.scriptOs || "linux";
     $("btnWsScriptLinux").classList.toggle("btn-primary", wsState.scriptOs === "linux");
     $("btnWsScriptWindows").classList.toggle("btn-primary", wsState.scriptOs === "windows");
+    $("btnWsScriptMacos").classList.toggle("btn-primary", wsState.scriptOs === "macos");
     try {
       const txt = await api(`/api/webshield/script/${wsState.scriptOs}`);
       $("wsScriptBox").textContent = txt;
@@ -2406,9 +2408,11 @@ tr:hover td { background: var(--bg-hover); }
   $("btnRefreshWebShield").addEventListener("click", loadWebShield);
   $("btnWsScriptLinux").addEventListener("click", () => loadWebShieldScript("linux"));
   $("btnWsScriptWindows").addEventListener("click", () => loadWebShieldScript("windows"));
+  $("btnWsScriptMacos").addEventListener("click", () => loadWebShieldScript("macos"));
   $("btnWsCopyScript").addEventListener("click", () => {
     navigator.clipboard?.writeText($("wsScriptBox").textContent || "");
-    toast(`Copied ${wsState.scriptOs === "windows" ? "Windows PowerShell" : "Linux Bash"} WebShield script!`);
+    const lbl = wsState.scriptOs === "windows" ? "Windows PowerShell" : (wsState.scriptOs === "macos" ? "macOS Bash" : "Linux Bash");
+    toast(`Copied ${lbl} WebShield script!`);
   });
 
   $("btnWsImportUrl").addEventListener("click", async () => {

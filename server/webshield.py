@@ -444,3 +444,50 @@ foreach ($root in $regRoots) {{
 
 Write-Host "CSI WebShield (rev {c['revision']}) applied to Firefox, Chrome, Edge & Brave! Restart browsers to activate." -ForegroundColor Green
 """
+
+
+def build_macos_sync_script(cfg: dict[str, Any]) -> str:
+    """Generate a self-contained root bash script for macOS (Firefox + Chrome/Brave/Edge managed plist)."""
+    c = normalize_webshield_config(cfg)
+    ff_json = json.dumps(build_firefox_policy(c), indent=2)
+    ch_json = json.dumps(build_chromium_policy(c), indent=2)
+    return f"""#!/usr/bin/env bash
+# CSI WebShield — macOS Browser Policy Installer (rev: {c['revision']})
+set -euo pipefail
+
+if [[ "${{EUID:-$(id -u)}}" -ne 0 ]]; then
+  echo "Please run with sudo: sudo bash $0"
+  exit 1
+fi
+
+# 1. Firefox Enterprise Policy
+if [[ -d "/Applications/Firefox.app/Contents/Resources" ]]; then
+  mkdir -p "/Applications/Firefox.app/Contents/Resources/distribution"
+  cat <<'CSI_FF_EOF' > "/Applications/Firefox.app/Contents/Resources/distribution/policies.json"
+{ff_json}
+CSI_FF_EOF
+  chmod 644 "/Applications/Firefox.app/Contents/Resources/distribution/policies.json"
+fi
+
+# 2. Chrome, Brave & Edge Managed Preferences (.plist)
+mkdir -p "/Library/Managed Preferences"
+python3 - <<'CSI_PY_EOF'
+import json, plistlib
+from pathlib import Path
+
+ch_policy = json.loads('''{ch_json}''')
+targets = [
+    "com.google.Chrome.plist",
+    "com.brave.Browser.plist",
+    "com.microsoft.Edge.plist",
+]
+for name in targets:
+    p = Path("/Library/Managed Preferences") / name
+    with p.open("wb") as f:
+        plistlib.dump(ch_policy, f)
+    p.chmod(0o644)
+CSI_PY_EOF
+
+echo "CSI WebShield (rev {c['revision']}) applied on macOS! Quit (Cmd+Q) and reopen Firefox/Chrome/Brave/Edge."
+"""
+

@@ -856,6 +856,33 @@ def sync_webshield_policy(ws_cfg: Any, state_dir: Path) -> None:
         except Exception as exc:
             print(f"[WatchTower Agent] WebShield Windows sync error: {exc}")
 
+    elif sys.platform == "darwin":
+        try:
+            if isinstance(ff_pol, dict):
+                ff_res = Path("/Applications/Firefox.app/Contents/Resources")
+                if ff_res.exists():
+                    dist = ff_res / "distribution"
+                    try:
+                        dist.mkdir(parents=True, exist_ok=True)
+                        (dist / "policies.json").write_text(json.dumps(ff_pol, indent=2) + "\n", encoding="utf-8")
+                        applied = True
+                    except PermissionError:
+                        pass
+            if isinstance(ch_pol, dict):
+                import plistlib
+                mp_dir = Path("/Library/Managed Preferences")
+                try:
+                    mp_dir.mkdir(parents=True, exist_ok=True)
+                    for fname in ("com.google.Chrome.plist", "com.brave.Browser.plist", "com.microsoft.Edge.plist"):
+                        p = mp_dir / fname
+                        with p.open("wb") as f:
+                            plistlib.dump(ch_pol, f)
+                    applied = True
+                except PermissionError:
+                    pass
+        except Exception as exc:
+            print(f"[WatchTower Agent] WebShield macOS sync error: {exc}")
+
     if applied:
         try:
             rev_file.write_text(rev, encoding="utf-8")
