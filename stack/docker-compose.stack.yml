@@ -21,6 +21,7 @@ services:
     image: adguard/adguardhome:latest
     container_name: csi-adguardhome
     restart: unless-stopped
+    mem_limit: 256m
     profiles: ["core", "adguard"]
     ports:
       - "${ADGUARD_BIND_IP:-0.0.0.0}:53:53/tcp"
@@ -35,6 +36,7 @@ services:
     image: ghcr.io/ylianst/meshcentral:latest
     container_name: csi-meshcentral
     restart: unless-stopped
+    mem_limit: 384m
     profiles: ["core", "meshcentral"]
     ports:
       - "8086:80"
@@ -52,6 +54,7 @@ services:
     image: jokobsk/netalertx:latest
     container_name: csi-netalertx
     restart: unless-stopped
+    mem_limit: 384m
     profiles: ["core", "netalertx"]
     network_mode: host
     cap_add:
@@ -70,6 +73,7 @@ services:
     image: activitywatch/aw-server:latest
     container_name: csi-activitywatch
     restart: unless-stopped
+    mem_limit: 256m
     profiles: ["core", "activitywatch"]
     ports:
       - "127.0.0.1:5600:5600"
@@ -80,6 +84,7 @@ services:
     image: louislam/uptime-kuma:1
     container_name: csi-uptime-kuma
     restart: unless-stopped
+    mem_limit: 256m
     profiles: ["core", "uptime-kuma"]
     ports:
       - "3001:3001"
@@ -90,7 +95,12 @@ services:
     image: ollama/ollama:latest
     container_name: csi-ollama
     restart: unless-stopped
+    mem_limit: 2048m
     profiles: ["core", "ollama"]
+    environment:
+      - OLLAMA_KEEP_ALIVE=2m
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - OLLAMA_NUM_PARALLEL=1
     ports:
       - "11434:11434"
     volumes:
@@ -100,6 +110,7 @@ services:
     image: mariadb:10.11
     container_name: csi-glpi-db
     restart: unless-stopped
+    mem_limit: 512m
     profiles: ["cmdb", "glpi"]
     environment:
       - MARIADB_ROOT_PASSWORD=${GLPI_DB_ROOT_PASSWORD:-change_me_root}
@@ -113,6 +124,7 @@ services:
     image: diouxx/glpi:latest
     container_name: csi-glpi
     restart: unless-stopped
+    mem_limit: 384m
     profiles: ["cmdb", "glpi"]
     depends_on:
       - glpi-db
@@ -127,6 +139,7 @@ services:
     image: mariadb:10.11
     container_name: csi-kimai-db
     restart: unless-stopped
+    mem_limit: 512m
     profiles: ["timesheets", "kimai"]
     environment:
       - MARIADB_ROOT_PASSWORD=${KIMAI_DB_ROOT_PASSWORD:-change_me_root}
@@ -140,6 +153,7 @@ services:
     image: kimai/kimai2:apache
     container_name: csi-kimai
     restart: unless-stopped
+    mem_limit: 384m
     profiles: ["timesheets", "kimai"]
     depends_on:
       - kimai-db

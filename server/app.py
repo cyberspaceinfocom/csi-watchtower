@@ -36,6 +36,8 @@ from connectors import (
     adguard_add_blocklist_url,
     adguard_summary,
     adguard_toggle_policy,
+    glpi_status,
+    kimai_status,
     meshcentral_status,
     netalertx_devices,
     ollama_explain,
@@ -214,7 +216,7 @@ DEFAULT_CONNECTORS: dict[str, dict[str, Any]] = {
     },
     "ollama": {
         "url": os.getenv("OLLAMA_URL", ""),
-        "model": os.getenv("OLLAMA_MODEL", "qwen2.5:latest"),
+        "model": os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b"),
     },
     "alerts": {
         "enabled": False,
@@ -818,10 +820,33 @@ async def agent_activity(req: ActivityBatchRequest) -> dict[str, Any]:
     return {"status": "ok", "inserted": inserted}
 
 
+_NOISY_PKG_PREFIXES = (
+    "lib", "gir1.2-", "fonts-", "linux-headers-", "linux-modules-",
+    "linux-image-", "python3-", "perl-", "xserver-", "xfonts-",
+    "gstreamer", "qt5-", "qt6-", "qml-module-", "node-", "ruby-",
+)
+_NOISY_PKG_SUFFIXES = (
+    "-common", "-libs", "-data", "-dev", "-doc", "-docs", "-dbg",
+    "-dbgsym", "-perl", "-l10n", "-i18n", "-locales", "-locale",
+    "-headers", "-modules", "-core", "-base", "-utils",
+)
+
+
+def _is_noisy_system_pkg(name: str) -> bool:
+    """Filter low-level Linux library dependencies from flooding DLP new_app_installed alerts."""
+    low = (name or "").strip().lower()
+    if not low:
+        return True
+    if low.startswith(_NOISY_PKG_PREFIXES) or low.endswith(_NOISY_PKG_SUFFIXES):
+        return True
+    return False
+
+
 @app.post("/api/agent/apps", dependencies=[Depends(require_agent_key)])
 async def agent_apps(req: InstalledAppsRequest) -> dict[str, Any]:
     now = _utc_now()
     new_apps: list[str] = []
+    alertable_new_apps: list[str] = []
     with _db() as conn:
         existing_rows = conn.execute(
             "SELECT app_name, removed_at FROM installed_apps WHERE endpoint_id = ?",
@@ -837,6 +862,8 @@ async def agent_apps(req: InstalledAppsRequest) -> dict[str, Any]:
             incoming_names.add(nm)
             if had_baseline and nm not in existing_active:
                 new_apps.append(nm)
+                if not _is_noisy_system_pkg(nm):
+                    alertable_new_apps.append(nm)
             conn.execute(
                 """
                 INSERT INTO installed_apps (endpoint_id, app_name, version, publisher, first_seen_at, last_seen_at, removed_at)
@@ -854,12 +881,12 @@ async def agent_apps(req: InstalledAppsRequest) -> dict[str, Any]:
                     "UPDATE installed_apps SET removed_at = ? WHERE endpoint_id = ? AND app_name = ?",
                     (now, req.endpoint_id, rnm),
                 )
-        for nm in new_apps[:10]:
+        for nm in alertable_new_apps[:10]:
             conn.execute(
                 "INSERT INTO dlp_events (endpoint_id, hostname, username, event_type, severity, summary, details_json, ts) VALUES (?, ?, ?, 'new_app_installed', 'medium', ?, ?, ?)",
                 (req.endpoint_id, req.hostname, req.username, f"New application installed on {req.hostname}: {nm}", json.dumps({"app": nm}), now),
             )
-    return {"status": "ok", "total_apps": len(incoming_names), "new_apps": new_apps[:20]}
+    return {"status": "ok", "total_apps": len(incoming_names), "new_apps": alertable_new_apps[:20]}
 
 
 @app.post("/api/agent/dlp", dependencies=[Depends(require_agent_key)])
@@ -919,7 +946,7 @@ async def api_overview() -> dict[str, Any]:
         dlp_recent = [dict(r) for r in conn.execute("SELECT * FROM dlp_events ORDER BY ts DESC LIMIT 25").fetchall()]
         unack_dlp = conn.execute("SELECT COUNT(*) FROM dlp_events WHERE acknowledged = 0").fetchone()[0]
         act_rows = conn.execute(
-            "SELECT username, category, SUM(duration_sec) AS sec FROM activity_events WHERE day = ? GROUP BY username, category",
+            "SELECT username, app_name, category, SUM(duration_sec) AS sec FROM activity_events WHERE day = ? GROUP BY username, app_name, category",
             (today,),
         ).fetchall()
         lan_total = conn.execute("SELECT COUNT(*) FROM lan_devices").fetchone()[0]
@@ -930,14 +957,20 @@ async def api_overview() -> dict[str, Any]:
 
     users_today = set()
     prod_sec = 0
-    total_active_sec = 0
+    real_active_sec = 0
+    fallback_active_sec = 0
     for r in act_rows:
         users_today.add(r["username"])
+        sec = int(r["sec"] or 0)
         if r["category"] != "idle":
-            total_active_sec += int(r["sec"] or 0)
+            if (r["app_name"] or "").lower() == "desktop-session":
+                fallback_active_sec += sec
+            else:
+                real_active_sec += sec
         if r["category"] == "productive":
-            prod_sec += int(r["sec"] or 0)
-    avg_prod = round((prod_sec / total_active_sec) * 100, 1) if total_active_sec > 0 else 0.0
+            prod_sec += sec
+    denom = real_active_sec if real_active_sec > 0 else fallback_active_sec
+    avg_prod = round((prod_sec / denom) * 100, 1) if denom > 0 else 0.0
 
     # Parallel lightweight connector health checks
     ag_res, waz_res, mesh_res, nax_res, aw_res, glpi_res, kimai_res, kuma_res, oll_res = await asyncio.gather(
@@ -946,8 +979,8 @@ async def api_overview() -> dict[str, Any]:
         meshcentral_status(conns["meshcentral"]),
         netalertx_devices(conns["netalertx"]),
         activitywatch_status(conns["activitywatch"]),
-        simple_ping_connector("glpi", conns["glpi"]),
-        simple_ping_connector("kimai", conns["kimai"]),
+        glpi_status(conns["glpi"]),
+        kimai_status(conns["kimai"]),
         simple_ping_connector("uptime_kuma", conns["uptime_kuma"]),
         simple_ping_connector("ollama", conns["ollama"], "/api/tags"),
     )
@@ -968,8 +1001,19 @@ async def api_overview() -> dict[str, Any]:
                     INSERT INTO lan_devices (mac, ip, hostname, vendor, trusted, source, online, first_seen_at, last_seen_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(mac) DO UPDATE SET
-                        ip=excluded.ip, hostname=CASE WHEN lan_devices.hostname='' OR lan_devices.hostname=lan_devices.ip THEN excluded.hostname ELSE lan_devices.hostname END,
-                        vendor=CASE WHEN excluded.vendor!='' THEN excluded.vendor ELSE lan_devices.vendor END,
+                        ip=excluded.ip,
+                        hostname=CASE
+                            WHEN excluded.hostname!='' AND excluded.hostname!=excluded.ip AND lower(excluded.hostname) NOT IN ('(name not found)', '(unknown)', 'unknown')
+                            THEN excluded.hostname
+                            WHEN lan_devices.hostname='' OR lan_devices.hostname=lan_devices.ip OR lower(lan_devices.hostname) IN ('(name not found)', '(unknown)', 'unknown')
+                            THEN excluded.hostname
+                            ELSE lan_devices.hostname
+                        END,
+                        vendor=CASE
+                            WHEN excluded.vendor!='' AND excluded.vendor!='LAN Device' THEN excluded.vendor
+                            WHEN lan_devices.vendor='' OR lan_devices.vendor='LAN Device' THEN excluded.vendor
+                            ELSE lan_devices.vendor
+                        END,
                         online=excluded.online, last_seen_at=excluded.last_seen_at
                     """,
                     (d["mac"], d["ip"], d["name"], d.get("vendor", ""), auto_trust, d.get("source", "arp"), 1 if d.get("online") else 0, now, now),
@@ -1025,7 +1069,7 @@ async def api_overview() -> dict[str, Any]:
             "glpi": glpi_res,
             "kimai": kimai_res,
             "uptime_kuma": kuma_res,
-            "ollama": {**oll_res, "model": conns["ollama"].get("model", "qwen2.5:latest")},
+            "ollama": {**oll_res, "model": conns["ollama"].get("model", "qwen2.5:1.5b")},
         },
         "unified_feed": feed[:25],
     }
@@ -1118,26 +1162,34 @@ async def api_activity_summary(day: str = "") -> dict[str, Any]:
             "neutral_sec": 0,
             "unproductive_sec": 0,
             "idle_sec": 0,
+            "fallback_sec": 0,
             "apps": {},
         })
         if r["started_at"] < st["first_seen"]:
             st["first_seen"] = r["started_at"]
         if r["started_at"] > st["last_seen"]:
             st["last_seen"] = r["started_at"]
-        st[f"{cat}_sec" if f"{cat}_sec" in st else "neutral_sec"] += dur
+        is_fallback_session = (r["app_name"] or "").lower() == "desktop-session"
+        if is_fallback_session and cat != "idle":
+            st["fallback_sec"] += dur
+        else:
+            st[f"{cat}_sec" if f"{cat}_sec" in st else "neutral_sec"] += dur
         if cat != "idle":
-            st["apps"][r["app_name"]] = st["apps"].get(r["app_name"], 0) + dur
-            at = app_totals.setdefault(r["app_name"], {"app_name": r["app_name"], "category": cat, "sec": 0})
-            at["sec"] += dur
+            if not is_fallback_session:
+                st["apps"][r["app_name"]] = st["apps"].get(r["app_name"], 0) + dur
+                at = app_totals.setdefault(r["app_name"], {"app_name": r["app_name"], "category": cat, "sec": 0})
+                at["sec"] += dur
             if r["domain"]:
                 dt = domain_totals.setdefault(r["domain"], {"domain": r["domain"], "category": cat, "sec": 0})
                 dt["sec"] += dur
 
     staff_list = []
     for u, s in sorted(staff.items()):
-        active = s["productive_sec"] + s["neutral_sec"] + s["unproductive_sec"]
-        pct = round((s["productive_sec"] / active) * 100, 1) if active > 0 else 0.0
-        top_app = max(s["apps"].items(), key=lambda x: x[1])[0] if s["apps"] else "-"
+        real_active = s["productive_sec"] + s["neutral_sec"] + s["unproductive_sec"]
+        active = real_active + s["fallback_sec"]
+        denom = real_active if real_active > 0 else active
+        pct = round((s["productive_sec"] / denom) * 100, 1) if denom > 0 else 0.0
+        top_app = max(s["apps"].items(), key=lambda x: x[1])[0] if s["apps"] else ("desktop-session" if s["fallback_sec"] > 0 else "-")
         staff_list.append({
             "username": u,
             "hostname": s["hostname"],
@@ -1226,7 +1278,18 @@ async def api_network_overview() -> dict[str, Any]:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(mac) DO UPDATE SET
                     ip=excluded.ip, online=excluded.online, last_seen_at=excluded.last_seen_at,
-                    vendor=CASE WHEN excluded.vendor!='' THEN excluded.vendor ELSE lan_devices.vendor END
+                    hostname=CASE
+                        WHEN excluded.hostname!='' AND excluded.hostname!=excluded.ip AND lower(excluded.hostname) NOT IN ('(name not found)', '(unknown)', 'unknown')
+                        THEN excluded.hostname
+                        WHEN lan_devices.hostname='' OR lan_devices.hostname=lan_devices.ip OR lower(lan_devices.hostname) IN ('(name not found)', '(unknown)', 'unknown')
+                        THEN excluded.hostname
+                        ELSE lan_devices.hostname
+                    END,
+                    vendor=CASE
+                        WHEN excluded.vendor!='' AND excluded.vendor!='LAN Device' THEN excluded.vendor
+                        WHEN lan_devices.vendor='' OR lan_devices.vendor='LAN Device' THEN excluded.vendor
+                        ELSE lan_devices.vendor
+                    END
                 """,
                 (d["mac"], d["ip"], d["name"], d.get("vendor", ""), auto_trust, d.get("source", "arp"), 1 if d.get("online") else 0, now, now),
             )
@@ -1281,6 +1344,19 @@ async def api_dlp_ack(ev_id: int) -> dict[str, Any]:
     with _db() as conn:
         conn.execute("UPDATE dlp_events SET acknowledged = 1 WHERE id = ?", (ev_id,))
     return {"status": "ok"}
+
+
+@app.post("/api/dlp/events/ack-all", dependencies=[Depends(require_auth)])
+async def api_dlp_ack_all(severity: str = "all") -> dict[str, Any]:
+    sev = (severity or "all").strip().lower()
+    with _db() as conn:
+        if sev and sev != "all":
+            cur = conn.execute("UPDATE dlp_events SET acknowledged = 1 WHERE acknowledged = 0 AND severity = ?", (sev,))
+        else:
+            cur = conn.execute("UPDATE dlp_events SET acknowledged = 1 WHERE acknowledged = 0")
+        acked = cur.rowcount or 0
+    _log_audit(AUTH_USER, "dlp_ack_all", sev, f"acked={acked}")
+    return {"status": "ok", "acked": acked}
 
 
 @app.post("/api/ai/explain", dependencies=[Depends(require_auth)])

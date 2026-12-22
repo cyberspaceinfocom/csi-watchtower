@@ -12,12 +12,102 @@ import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+
+# Lightweight built-in OUI prefix table (top common office NIC / router / mobile vendors)
+_BUILTIN_OUI: dict[str, str] = {
+    "00:0c:29": "VMware", "00:50:56": "VMware", "08:00:27": "VirtualBox", "52:54:00": "QEMU/KVM",
+    "00:15:5d": "Microsoft Hyper-V", "00:e0:4c": "Realtek", "52:54:99": "Realtek",
+    "d8:43:ae": "Micro-Star (MSI)", "00:1b:21": "Intel", "00:1e:67": "Intel", "3c:97:0e": "Lenovo",
+    "a4:bb:6d": "Dell", "f8:b1:56": "Dell", "d4:be:d9": "Dell", "00:14:22": "Dell",
+    "3c:52:82": "HP", "94:57:a5": "HP", "00:17:a4": "HP", "b4:b5:2f": "HP",
+    "b8:27:eb": "Raspberry Pi", "dc:a6:32": "Raspberry Pi", "e4:5f:01": "Raspberry Pi", "28:cd:c1": "Raspberry Pi",
+    "f4:f2:6d": "TP-Link", "50:c7:bf": "TP-Link", "c0:25:e9": "TP-Link", "98:da:c4": "TP-Link",
+    "74:da:88": "TP-Link", "b0:be:76": "TP-Link", "e8:94:f6": "TP-Link",
+    "00:18:0a": "Cisco Meraki", "00:1a:a1": "Cisco", "78:8a:20": "Ubiquiti", "f0:9f:c2": "Ubiquiti",
+    "dc:9f:db": "Ubiquiti", "24:5a:4c": "Ubiquiti", "00:0f:cc": "MikroTik", "4c:5e:0c": "MikroTik",
+    "c4:ad:34": "MikroTik", "b8:69:f4": "MikroTik", "00:1e:58": "D-Link", "1c:7e:e5": "D-Link",
+    "c0:56:27": "Linksys", "28:c6:8e": "Netgear", "a0:21:b7": "Netgear",
+    "00:1d:aa": "DrayTek", "00:90:7f": "WatchGuard", "00:09:0f": "Fortinet",
+    "ac:de:48": "Apple", "f0:18:98": "Apple", "3c:06:30": "Apple", "a4:83:e7": "Apple",
+    "28:6a:ba": "Apple", "d0:81:7a": "Apple", "bc:92:6b": "Apple",
+    "28:39:5e": "Samsung", "50:01:bb": "Samsung", "84:25:db": "Samsung", "cc:07:ab": "Samsung",
+    "64:cc:2e": "Xiaomi", "7c:1d:d9": "Xiaomi", "28:e3:1f": "Xiaomi", "f8:a4:5f": "Xiaomi",
+    "00:e0:4d": "ASUS", "2c:fd:a1": "ASUS", "04:d4:c4": "ASUS", "1c:87:2c": "ASUS",
+    "b4:2e:99": "Gigabyte", "18:c0:4d": "Gigabyte", "70:85:c2": "ASRock",
+}
+_OUI_CACHE: dict[str, str] | None = None
+
+
+def _load_system_oui() -> dict[str, str]:
+    global _OUI_CACHE
+    if _OUI_CACHE is not None:
+        return _OUI_CACHE
+    db = dict(_BUILTIN_OUI)
+    for path_str in (
+        "/usr/share/nmap/nmap-mac-prefixes",
+        "/usr/share/ieee-data/oui.txt",
+        "/usr/share/misc/oui.txt",
+    ):
+        p = Path(path_str)
+        if not p.exists():
+            continue
+        try:
+            for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if path_str.endswith("nmap-mac-prefixes"):
+                    parts = line.strip().split(None, 1)
+                    if len(parts) == 2 and len(parts[0]) == 6:
+                        hx = parts[0].lower()
+                        prefix = f"{hx[0:2]}:{hx[2:4]}:{hx[4:6]}"
+                        db.setdefault(prefix, parts[1].strip()[:48])
+                elif "(hex)" in line:
+                    m = re.match(r"^\s*([0-9A-Fa-f]{2})-([0-9A-Fa-f]{2})-([0-9A-Fa-f]{2})\s+\(hex\)\s+(.+)$", line)
+                    if m:
+                        prefix = f"{m.group(1)}:{m.group(2)}:{m.group(3)}".lower()
+                        db.setdefault(prefix, m.group(4).strip()[:48])
+            break
+        except Exception:
+            continue
+    _OUI_CACHE = db
+    return db
+
+
+def _lookup_mac_vendor(mac: str) -> str:
+    clean = (mac or "").strip().lower().replace("-", ":")
+    parts = clean.split(":")
+    if len(parts) < 3:
+        return "LAN Device"
+    prefix = ":".join(parts[:3])
+    vendor = _load_system_oui().get(prefix)
+    if vendor:
+        return vendor
+    # Check locally-administered bit (bit 1 of first octet) -> Randomized / Private MAC (Android/iOS/Windows)
+    try:
+        first_byte = int(parts[0], 16)
+        if first_byte & 0x02:
+            return "Private / Randomized MAC"
+    except Exception:
+        pass
+    return "LAN Device"
+
+
+def _resolve_hostname(ip: str) -> str:
+    if not ip:
+        return ""
+    try:
+        host, _, _ = socket.gethostbyaddr(ip)
+        if host and host != ip:
+            return host.split(".")[0]
+    except Exception:
+        pass
+    return ""
 
 
 def _is_office_lan_ip(ip_str: str) -> bool:
@@ -315,11 +405,12 @@ def _read_local_arp_devices() -> list[dict[str, Any]]:
                     continue
                 seen.add(mac)
                 state = parts[-1]
+                resolved = _resolve_hostname(ip)
                 devices.append({
                     "mac": mac,
                     "ip": ip,
-                    "name": ip,
-                    "vendor": "LAN Device",
+                    "name": resolved or ip,
+                    "vendor": _lookup_mac_vendor(mac),
                     "online": state in ("REACHABLE", "STALE", "DELAY", "PROBE"),
                     "source": "host_arp",
                 })
@@ -331,6 +422,7 @@ def _read_local_arp_devices() -> list[dict[str, Any]]:
 async def netalertx_devices(cfg: dict[str, Any]) -> dict[str, Any]:
     url = (cfg.get("url") or "").strip().rstrip("/")
     api_token = (cfg.get("api_token") or "").strip()
+    last_err = ""
     if url:
         headers = {"Authorization": f"Bearer {api_token}"} if api_token else {}
         gql = {"query": "{ devices { devices { devMac devLastIP devName devVendor devPresentLastScan devIsNew devFirstConnection devLastConnection } } }"}
@@ -340,6 +432,8 @@ async def netalertx_devices(cfg: dict[str, Any]) -> dict[str, Any]:
                     r = await c.post(ep, headers=headers, json=gql)
                     if r.status_code == 200:
                         data = r.json()
+                        if isinstance(data, dict) and data.get("errors"):
+                            last_err = str(data["errors"][0].get("message", ""))[:120]
                         devs = (((data.get("data") or {}).get("devices") or {}).get("devices")) or []
                         if devs:
                             out = []
@@ -347,24 +441,73 @@ async def netalertx_devices(cfg: dict[str, Any]) -> dict[str, Any]:
                                 dev_ip = str(d.get("devLastIP", ""))
                                 if dev_ip and not _is_office_lan_ip(dev_ip):
                                     continue
+                                mac = str(d.get("devMac", "")).lower()
+                                raw_name = str(d.get("devName") or "").strip()
+                                if not raw_name or raw_name.lower() in ("(unknown)", "(name not found)", "unknown"):
+                                    raw_name = _resolve_hostname(dev_ip) or dev_ip or "Unknown"
+                                raw_vendor = str(d.get("devVendor") or "").strip()
+                                if not raw_vendor or raw_vendor.lower() in ("(unknown)", "unknown"):
+                                    raw_vendor = _lookup_mac_vendor(mac)
                                 out.append({
-                                    "mac": str(d.get("devMac", "")).lower(),
+                                    "mac": mac,
                                     "ip": dev_ip,
-                                    "name": str(d.get("devName") or dev_ip or "Unknown"),
-                                    "vendor": str(d.get("devVendor") or ""),
+                                    "name": raw_name,
+                                    "vendor": raw_vendor,
                                     "online": bool(d.get("devPresentLastScan")),
                                     "is_new": bool(d.get("devIsNew")),
                                     "last_seen": str(d.get("devLastConnection") or ""),
                                     "source": "netalertx",
                                 })
                             return {"configured": True, "online": True, "source": "netalertx", "devices": out}
+                    elif r.status_code in (401, 403):
+                        last_err = f"NetAlertX GraphQL auth failed (HTTP {r.status_code}) — check API Token"
+                    else:
+                        last_err = f"NetAlertX GraphQL HTTP {r.status_code}"
+                # Fallback: try NetAlertX REST /devices endpoint (supported in newer builds)
+                for rest_ep in (f"{url}/devices", f"{url}/api/devices"):
+                    try:
+                        rr = await c.get(rest_ep, headers=headers)
+                        if rr.status_code == 200:
+                            rdata = rr.json()
+                            rdevs = rdata if isinstance(rdata, list) else (rdata.get("devices") or rdata.get("data") or [])
+                            if isinstance(rdevs, list) and rdevs:
+                                out = []
+                                for d in rdevs:
+                                    if not isinstance(d, dict):
+                                        continue
+                                    dev_ip = str(d.get("devLastIP") or d.get("ip") or "")
+                                    if dev_ip and not _is_office_lan_ip(dev_ip):
+                                        continue
+                                    mac = str(d.get("devMac") or d.get("mac") or "").lower()
+                                    if not mac:
+                                        continue
+                                    raw_name = str(d.get("devName") or d.get("name") or "").strip()
+                                    if not raw_name or raw_name.lower() in ("(unknown)", "(name not found)", "unknown"):
+                                        raw_name = _resolve_hostname(dev_ip) or dev_ip or "Unknown"
+                                    raw_vendor = str(d.get("devVendor") or d.get("vendor") or "").strip()
+                                    if not raw_vendor or raw_vendor.lower() in ("(unknown)", "unknown"):
+                                        raw_vendor = _lookup_mac_vendor(mac)
+                                    out.append({
+                                        "mac": mac,
+                                        "ip": dev_ip,
+                                        "name": raw_name,
+                                        "vendor": raw_vendor,
+                                        "online": bool(d.get("devPresentLastScan", d.get("online", True))),
+                                        "is_new": bool(d.get("devIsNew", False)),
+                                        "last_seen": str(d.get("devLastConnection") or ""),
+                                        "source": "netalertx",
+                                    })
+                                if out:
+                                    return {"configured": True, "online": True, "source": "netalertx", "devices": out}
+                    except Exception:
+                        pass
         except Exception as exc:
             fallback = _read_local_arp_devices()
             return {
                 "configured": True,
                 "online": False,
                 "source": "host_arp_fallback",
-                "error": f"NetAlertX API ({str(exc)[:120]}) — showing host ARP table",
+                "error": f"NetAlertX API ({str(exc)[:120]}) — showing host ARP table with OUI lookup",
                 "devices": fallback,
             }
     fallback = _read_local_arp_devices()
@@ -372,7 +515,7 @@ async def netalertx_devices(cfg: dict[str, Any]) -> dict[str, Any]:
         "configured": bool(url),
         "online": bool(fallback),
         "source": "host_arp_fallback",
-        "error": "" if not url else "NetAlertX API token needed for GraphQL — showing host ARP table",
+        "error": "" if not url else (last_err or "NetAlertX API token needed for GraphQL") + " — showing host ARP table with OUI lookup",
         "devices": fallback,
     }
 
@@ -432,15 +575,83 @@ async def simple_ping_connector(name: str, cfg: dict[str, Any], path: str = "/")
         return {"name": name, "configured": True, "online": False, "url": url, "error": str(exc)[:160]}
 
 
+async def glpi_status(cfg: dict[str, Any]) -> dict[str, Any]:
+    url = (cfg.get("url") or "").strip().rstrip("/")
+    app_tok = (cfg.get("app_token") or "").strip()
+    user_tok = (cfg.get("user_token") or "").strip()
+    if not url:
+        return {"name": "glpi", "configured": False, "online": False}
+    if app_tok and user_tok:
+        try:
+            async with await _client(verify_ssl=False, timeout=6.0) as c:
+                r = await c.get(
+                    f"{url}/apirest.php/initSession",
+                    headers={"App-Token": app_tok, "Authorization": f"user_token {user_tok}"},
+                )
+                if r.status_code == 200:
+                    st = (r.json() or {}).get("session_token", "")
+                    comp_count = None
+                    if st:
+                        rc = await c.get(
+                            f"{url}/apirest.php/Computer?range=0-0",
+                            headers={"App-Token": app_tok, "Session-Token": st},
+                        )
+                        cr = rc.headers.get("Content-Range", "")
+                        if "/" in cr:
+                            try:
+                                comp_count = int(cr.split("/")[-1])
+                            except Exception:
+                                pass
+                        await c.get(f"{url}/apirest.php/killSession", headers={"App-Token": app_tok, "Session-Token": st})
+                    return {
+                        "name": "glpi", "configured": True, "online": True, "api_connected": True,
+                        "computers": comp_count, "http_status": 200, "url": url,
+                    }
+        except Exception:
+            pass
+    base = await simple_ping_connector("glpi", cfg)
+    base["api_connected"] = False
+    return base
+
+
+async def kimai_status(cfg: dict[str, Any]) -> dict[str, Any]:
+    url = (cfg.get("url") or "").strip().rstrip("/")
+    api_tok = (cfg.get("api_token") or "").strip()
+    if not url:
+        return {"name": "kimai", "configured": False, "online": False}
+    if api_tok:
+        try:
+            async with await _client(verify_ssl=False, timeout=6.0) as c:
+                r = await c.get(f"{url}/api/version", headers={"Authorization": f"Bearer {api_tok}"})
+                if r.status_code == 200:
+                    ver = (r.json() or {}).get("version", "")
+                    return {
+                        "name": "kimai", "configured": True, "online": True, "api_connected": True,
+                        "version": ver, "http_status": 200, "url": url,
+                    }
+        except Exception:
+            pass
+    base = await simple_ping_connector("kimai", cfg)
+    base["api_connected"] = False
+    return base
+
+
 async def ollama_explain(cfg: dict[str, Any], prompt: str) -> dict[str, Any]:
     url = (cfg.get("url") or "").strip().rstrip("/")
-    model = (cfg.get("model") or "qwen2.5:latest").strip()
+    model = (cfg.get("model") or "qwen2.5:1.5b").strip()
+    keep_alive = (cfg.get("keep_alive") or os.getenv("OLLAMA_KEEP_ALIVE", "2m")).strip()
     if not url:
         raise ValueError("Ollama URL not configured in Settings")
     async with await _client(timeout=90.0) as c:
         r = await c.post(
             f"{url}/api/generate",
-            json={"model": model, "prompt": prompt, "stream": False, "options": {"num_predict": 240}},
+            json={
+                "model": model,
+                "prompt": prompt,
+                "stream": False,
+                "keep_alive": keep_alive,
+                "options": {"num_predict": 240},
+            },
         )
         r.raise_for_status()
         data = r.json()

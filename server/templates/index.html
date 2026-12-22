@@ -1003,6 +1003,7 @@ tr:hover td { background: var(--bg-hover); }
             <option value="medium">Medium</option>
             <option value="low">Low</option>
           </select>
+          <button class="btn btn-sm btn-success" id="btnAckAllDlp" type="button">✓ Ack All</button>
           <button class="btn btn-sm" id="btnRefreshSecurity" type="button">🔄 Refresh</button>
         </div>
       </div>
@@ -1130,7 +1131,7 @@ tr:hover td { background: var(--bg-hover); }
             <tr><td><strong>GLPI CMDB</strong></td><td>IT hardware asset &amp; ticket management</td><td class="mono">:8087</td><td>Optional: install <code>glpi-agent</code> on PCs + enter GLPI URL below</td></tr>
             <tr><td><strong>Kimai</strong></td><td>Timesheet &amp; project billing sync</td><td class="mono">:8089</td><td>Server-side only — enter Kimai URL &amp; API token below</td></tr>
             <tr><td><strong>Uptime Kuma</strong></td><td>Server &amp; website uptime monitoring</td><td class="mono">:3001</td><td>Server-side only — enter Uptime Kuma URL below</td></tr>
-            <tr><td><strong>Ollama Local AI</strong></td><td>Private 1-click AI Incident &amp; Alert Explainer</td><td class="mono">:11434</td><td>Server-side only — pull <code>qwen2.5:latest</code> or <code>llama3.2:1b</code></td></tr>
+            <tr><td><strong>Ollama Local AI</strong></td><td>Private 1-click AI Incident &amp; Alert Explainer</td><td class="mono">:11434</td><td>Server-side only — pull <code>qwen2.5:1.5b</code> (8 GB RAM friendly) or <code>llama3.2:1b</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -1328,7 +1329,7 @@ tr:hover td { background: var(--bg-hover); }
     ]},
     { key: "ollama", title: "🤖 Ollama Local AI", fields: [
       { k: "url", label: "Ollama URL", ph: "http://127.0.0.1:11434" },
-      { k: "model", label: "Model", ph: "qwen2.5:latest" },
+      { k: "model", label: "Model", ph: "qwen2.5:1.5b" },
     ]},
     { key: "alerts", title: "📣 Telegram & Webhook Alerts", fields: [
       { k: "enabled", label: "Enable Push Alerts", type: "checkbox" },
@@ -1518,10 +1519,10 @@ tr:hover td { background: var(--bg-hover); }
       { key: "meshcentral", icon: "🖥️", title: "MeshCentral", info: c => c.online ? `Remote Desktop Ready` : (c.configured ? "Unreachable" : "Not configured"), url: c => c.public_url },
       { key: "netalertx", icon: "📡", title: "NetAlertX / LAN", info: c => `${c.count ?? 0} devices (${c.source || "arp"})`, url: c => c.ui_url },
       { key: "activitywatch", icon: "⏱️", title: "ActivityWatch", info: c => c.online ? `${(c.buckets || []).length} bucket(s) live` : (c.configured ? "Offline" : "Not configured"), url: () => "" },
-      { key: "glpi", icon: "🗂️", title: "GLPI CMDB", info: c => c.online ? `HTTP ${c.http_status}` : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
-      { key: "kimai", icon: "🗓️", title: "Kimai Timesheets", info: c => c.online ? `HTTP ${c.http_status}` : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
+      { key: "glpi", icon: "🗂️", title: "GLPI CMDB", info: c => c.online ? (c.api_connected ? `API Linked · ${c.computers ?? 0} PC(s)` : `HTTP ${c.http_status} (add tokens)`) : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
+      { key: "kimai", icon: "🗓️", title: "Kimai Timesheets", info: c => c.online ? (c.api_connected ? `API Linked · v${c.version || "2"}` : `HTTP ${c.http_status} (add token)`) : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
       { key: "uptime_kuma", icon: "📈", title: "Uptime Kuma", info: c => c.online ? `HTTP ${c.http_status}` : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
-      { key: "ollama", icon: "🤖", title: "Ollama Local AI", info: c => c.online ? `Model: ${c.model || "qwen2.5"}` : (c.configured ? "Offline" : "Not configured"), url: () => "" },
+      { key: "ollama", icon: "🤖", title: "Ollama Local AI", info: c => c.online ? `Model: ${c.model || "qwen2.5:1.5b"}` : (c.configured ? "Offline" : "Not configured"), url: () => "" },
     ];
 
     $("stackHealthGrid").innerHTML = stackMeta.map(m => {
@@ -2030,6 +2031,15 @@ tr:hover td { background: var(--bg-hover); }
     });
   }
   $("dlpSevFilter").addEventListener("change", renderDlpEvents);
+  $("btnAckAllDlp").addEventListener("click", async () => {
+    const sev = $("dlpSevFilter").value || "all";
+    try {
+      const r = await api(`/api/dlp/events/ack-all?severity=${encodeURIComponent(sev)}`, { method: "POST" });
+      toast(`Acknowledged ${r.acked || 0} DLP event(s)`);
+      loadSecurity();
+      loadOverview();
+    } catch (err) { toast(err.message, true); }
+  });
   $("btnRefreshSecurity").addEventListener("click", loadSecurity);
 
   // ---------- AI EXPLAIN ----------

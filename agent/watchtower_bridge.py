@@ -450,16 +450,65 @@ def collect_installed_apps() -> list[dict[str, str]]:
 
 # ---------- ActivityWatch Bridge + OS Fallback ----------
 
+_TITLE_DOMAIN_HINTS: tuple[tuple[str, str], ...] = (
+    ("youtube", "youtube.com"),
+    ("github", "github.com"),
+    ("gitlab", "gitlab.com"),
+    ("gmail", "mail.google.com"),
+    ("google docs", "docs.google.com"),
+    ("google sheets", "sheets.google.com"),
+    ("google drive", "drive.google.com"),
+    ("google meet", "meet.google.com"),
+    ("google calendar", "calendar.google.com"),
+    ("chatgpt", "chatgpt.com"),
+    ("claude", "claude.ai"),
+    ("gemini", "gemini.google.com"),
+    ("whatsapp", "web.whatsapp.com"),
+    ("instagram", "instagram.com"),
+    ("facebook", "facebook.com"),
+    ("linkedin", "linkedin.com"),
+    ("stack overflow", "stackoverflow.com"),
+    ("reddit", "reddit.com"),
+    ("netflix", "netflix.com"),
+    ("twitch", "twitch.tv"),
+    ("discord", "discord.com"),
+    ("slack", "slack.com"),
+    ("microsoft teams", "teams.microsoft.com"),
+    ("trello", "trello.com"),
+    ("notion", "notion.so"),
+    ("figma", "figma.com"),
+    ("canva", "canva.com"),
+    ("erpnext", "erpnext.local"),
+    ("amazon", "amazon.in"),
+    ("flipkart", "flipkart.com"),
+    ("wikipedia", "wikipedia.org"),
+    ("google search", "google.com"),
+)
+
+
 def _extract_domain(url_or_title: str) -> str:
     if not url_or_title:
         return ""
     if "://" in url_or_title:
         try:
-            return (urllib.parse.urlparse(url_or_title).hostname or "").lower()
+            host = (urllib.parse.urlparse(url_or_title).hostname or "").lower()
+            if host:
+                return host.removeprefix("www.")
         except Exception:
             pass
-    m = re.search(r"([a-z0-9-]+\.(?:com|org|net|in|io|ai|dev|co|gov|edu))", url_or_title.lower())
-    return m.group(1) if m else ""
+    low = url_or_title.lower()
+    m = re.search(r"([a-z0-9-]+\.(?:com|org|net|in|io|ai|dev|co|gov|edu|tv|so|app|cloud))", low)
+    if m:
+        return m.group(1).removeprefix("www.")
+    # Infer domain from common browser tab titles (works even without aw-watcher-web extension)
+    is_browser_title = any(
+        b in low for b in ("chrome", "firefox", "brave", "edge", "chromium", "opera", "vivaldi", "safari")
+    )
+    if is_browser_title or " - " in low or " | " in low:
+        for kw, dom in _TITLE_DOMAIN_HINTS:
+            if kw in low:
+                return dom
+    return ""
 
 
 def collect_activity_from_aw(aw_url: str, cursors: dict[str, str], username: str) -> tuple[list[dict[str, Any]], dict[str, str]]:
@@ -538,24 +587,48 @@ def collect_activity_from_aw(aw_url: str, cursors: dict[str, str], username: str
     return events_out, new_cursors
 
 
-def probe_active_window_fallback(desktop_user: str = "") -> tuple[str, str]:
-    sys_name = platform.system()
-    if sys_name == "Linux" and shutil.which("xdotool"):
-        env = dict(os.environ)
-        if not env.get("DISPLAY"):
-            env["DISPLAY"] = ":0"
-            if desktop_user and desktop_user != "root":
-                xauth = Path(f"/home/{desktop_user}/.Xauthority")
-                if xauth.exists():
-                    env["XAUTHORITY"] = str(xauth)
+def _is_linux_idle_or_locked(env: dict[str, str]) -> bool:
+    """Detect AFK (>5 min idle) or locked desktop session so we log 'idle' instead of 'desktop-session'."""
+    if shutil.which("xprintidle"):
         try:
-            wid = subprocess.check_output(["xdotool", "getactivewindow"], text=True, stderr=subprocess.DEVNULL, env=env, timeout=2).strip()
-            title = subprocess.check_output(["xdotool", "getwindowname", wid], text=True, stderr=subprocess.DEVNULL, env=env, timeout=2).strip()
-            pid = subprocess.check_output(["xdotool", "getwindowpid", wid], text=True, stderr=subprocess.DEVNULL, env=env, timeout=2).strip()
-            app = Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").strip() if pid.isdigit() else "desktop"
-            return app, title
+            ms = int(subprocess.check_output(["xprintidle"], text=True, stderr=subprocess.DEVNULL, env=env, timeout=2).strip())
+            if ms >= 300_000:
+                return True
         except Exception:
             pass
+    if shutil.which("loginctl"):
+        try:
+            out = subprocess.check_output(["loginctl", "list-sessions", "--no-legend"], text=True, stderr=subprocess.DEVNULL, timeout=2)
+            for line in out.splitlines():
+                sid = line.split()[0] if line.split() else ""
+                if not sid:
+                    continue
+                locked = subprocess.check_output(
+                    ["loginctl", "show-session", sid, "-p", "LockedHint", "--value"],
+                    text=True, stderr=subprocess.DEVNULL, timeout=2,
+                ).strip().lower()
+                if locked == "yes":
+                    return True
+        except Exception:
+            pass
+    return False
+
+
+def probe_active_window_fallback(desktop_user: str = "") -> tuple[str, str]:
+    sys_name = platform.system()
+    if sys_name == "Linux":
+        env = _linux_x11_env(desktop_user)
+        if _is_linux_idle_or_locked(env):
+            return "idle", "AFK / Screen Locked"
+        if shutil.which("xdotool"):
+            try:
+                wid = subprocess.check_output(["xdotool", "getactivewindow"], text=True, stderr=subprocess.DEVNULL, env=env, timeout=2).strip()
+                title = subprocess.check_output(["xdotool", "getwindowname", wid], text=True, stderr=subprocess.DEVNULL, env=env, timeout=2).strip()
+                pid = subprocess.check_output(["xdotool", "getwindowpid", wid], text=True, stderr=subprocess.DEVNULL, env=env, timeout=2).strip()
+                app = Path(f"/proc/{pid}/comm").read_text(encoding="utf-8").strip() if pid.isdigit() else "desktop"
+                return app, title
+            except Exception:
+                pass
     elif sys_name == "Darwin":
         try:
             app = subprocess.check_output(
