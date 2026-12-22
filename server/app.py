@@ -509,19 +509,33 @@ app = FastAPI(title=APP_TITLE, version=APP_VERSION, lifespan=lifespan)
 
 # ---------- Auth Helpers ----------
 
+SESSION_TTL_SEC = 86400 * 7
+_LOGIN_FAILS: dict[str, list[float]] = {}
+_LOGIN_WINDOW_SEC = 300.0
+_LOGIN_MAX_FAILS = 10
+
+
 def _make_session_token(username: str) -> str:
-    sig = hmac.new(SESSION_SECRET.encode(), f"{username}:wt".encode(), hashlib.sha256).hexdigest()
-    return f"{username}.{sig}"
+    ts = str(int(time.time()))
+    sig = hmac.new(SESSION_SECRET.encode(), f"{username}:{ts}:wt".encode(), hashlib.sha256).hexdigest()
+    return f"{username}.{ts}.{sig}"
 
 
 def _is_authenticated(request: Request) -> bool:
     if not AUTH_PASSWORD:
         return True
     tok = request.cookies.get(SESSION_COOKIE, "")
-    if "." not in tok:
+    parts = tok.split(".")
+    if len(parts) != 3:
         return False
-    expected = _make_session_token(AUTH_USER)
-    return hmac.compare_digest(tok, expected)
+    user_p, ts_p, sig_p = parts
+    if user_p != AUTH_USER or not ts_p.isdigit():
+        return False
+    age = int(time.time()) - int(ts_p)
+    if age < -60 or age > SESSION_TTL_SEC:
+        return False
+    expected_sig = hmac.new(SESSION_SECRET.encode(), f"{user_p}:{ts_p}:wt".encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sig_p, expected_sig)
 
 
 async def require_auth(request: Request) -> None:
@@ -682,17 +696,26 @@ async def auth_me(request: Request) -> dict[str, Any]:
 
 
 @app.post("/api/auth/login")
-async def auth_login(req: LoginRequest, response: Response) -> dict[str, Any]:
+async def auth_login(req: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
     if not AUTH_PASSWORD:
         return {"status": "ok", "username": AUTH_USER}
+    client_ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "unknown")).split(",")[0].strip()
+    now_ts = time.time()
+    recent_fails = [t for t in _LOGIN_FAILS.get(client_ip, []) if now_ts - t < _LOGIN_WINDOW_SEC]
+    if len(recent_fails) >= _LOGIN_MAX_FAILS:
+        _LOGIN_FAILS[client_ip] = recent_fails
+        raise HTTPException(status_code=429, detail="Too many failed login attempts. Try again in 5 minutes.")
     if req.username.strip() != AUTH_USER or not hmac.compare_digest(req.password, AUTH_PASSWORD):
+        recent_fails.append(now_ts)
+        _LOGIN_FAILS[client_ip] = recent_fails
         raise HTTPException(status_code=401, detail="Invalid username or password")
+    _LOGIN_FAILS.pop(client_ip, None)
     response.set_cookie(
         key=SESSION_COOKIE,
         value=_make_session_token(AUTH_USER),
         httponly=True,
         samesite="lax",
-        max_age=86400 * 7,
+        max_age=SESSION_TTL_SEC,
     )
     _log_audit(AUTH_USER, "login", "web_ui", "Admin signed in")
     return {"status": "ok", "username": AUTH_USER}
