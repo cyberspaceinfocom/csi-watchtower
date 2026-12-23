@@ -64,7 +64,7 @@ from webshield import (
 )
 
 APP_TITLE = "CSI WatchTower"
-APP_VERSION = "2.0.1"
+APP_VERSION = "2.1.0"
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_PATH = BASE_DIR / "templates" / "index.html"
@@ -213,6 +213,9 @@ DEFAULT_CONNECTORS: dict[str, dict[str, Any]] = {
     },
     "uptime_kuma": {
         "url": os.getenv("UPTIME_KUMA_URL", ""),
+    },
+    "ntopng": {
+        "url": os.getenv("NTOPNG_URL", ""),
     },
     "ollama": {
         "url": os.getenv("OLLAMA_URL", ""),
@@ -996,7 +999,7 @@ async def api_overview() -> dict[str, Any]:
     avg_prod = round((prod_sec / denom) * 100, 1) if denom > 0 else 0.0
 
     # Parallel lightweight connector health checks
-    ag_res, waz_res, mesh_res, nax_res, aw_res, glpi_res, kimai_res, kuma_res, oll_res = await asyncio.gather(
+    ag_res, waz_res, mesh_res, nax_res, aw_res, glpi_res, kimai_res, kuma_res, ntop_res, oll_res = await asyncio.gather(
         adguard_summary(conns["adguard"]),
         wazuh_summary(conns["wazuh"]),
         meshcentral_status(conns["meshcentral"]),
@@ -1005,6 +1008,7 @@ async def api_overview() -> dict[str, Any]:
         glpi_status(conns["glpi"]),
         kimai_status(conns["kimai"]),
         simple_ping_connector("uptime_kuma", conns["uptime_kuma"]),
+        simple_ping_connector("ntopng", conns["ntopng"]),
         simple_ping_connector("ollama", conns["ollama"], "/api/tags"),
     )
 
@@ -1092,6 +1096,7 @@ async def api_overview() -> dict[str, Any]:
             "glpi": glpi_res,
             "kimai": kimai_res,
             "uptime_kuma": kuma_res,
+            "ntopng": ntop_res,
             "ollama": {**oll_res, "model": conns["ollama"].get("model", "qwen2.5:1.5b")},
         },
         "unified_feed": feed[:25],
@@ -1486,6 +1491,32 @@ async def api_get_audit() -> dict[str, Any]:
     with _db() as conn:
         rows = [dict(r) for r in conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 50").fetchall()]
     return {"status": "ok", "audit": rows}
+
+
+@app.get("/api/backup/db", dependencies=[Depends(require_auth)])
+async def api_backup_db() -> Response:
+    """Create a safe online SQLite backup snapshot of watchtower.db and return as download."""
+    import tempfile
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tf:
+        tmp_path = Path(tf.name)
+    try:
+        src = sqlite3.connect(str(DB_PATH))
+        dst = sqlite3.connect(str(tmp_path))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        raw = tmp_path.read_bytes()
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    _log_audit(AUTH_USER, "backup_db", "watchtower.db", f"size={len(raw)}")
+    return Response(
+        content=raw,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="csi-watchtower-backup-{ts}.db"'},
+    )
 
 
 @app.get("/api/agent/download/watchtower_bridge.py")

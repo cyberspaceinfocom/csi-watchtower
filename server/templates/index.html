@@ -597,6 +597,7 @@ tr:hover td { background: var(--bg-hover); }
       <input type="checkbox" id="autoRefreshChk" checked style="margin:0;" /> Auto 30s
     </label>
     <button class="btn btn-sm" id="btnRefreshNow" type="button">🔄 Refresh</button>
+    <a class="btn btn-sm" href="/api/backup/db" title="Download SQLite DB Backup" style="text-decoration:none;">💾 Backup DB</a>
     <button class="btn btn-sm" id="btnThemeToggle" type="button">☀️ Light</button>
     <button class="btn btn-sm btn-danger" id="btnLogout" type="button" style="display:none;">🚪 Logout</button>
   </div>
@@ -1131,6 +1132,7 @@ tr:hover td { background: var(--bg-hover); }
             <tr><td><strong>GLPI CMDB</strong></td><td>IT hardware asset &amp; ticket management</td><td class="mono">:8087</td><td>Optional: install <code>glpi-agent</code> on PCs + enter GLPI URL below</td></tr>
             <tr><td><strong>Kimai</strong></td><td>Timesheet &amp; project billing sync</td><td class="mono">:8089</td><td>Server-side only — enter Kimai URL &amp; API token below</td></tr>
             <tr><td><strong>Uptime Kuma</strong></td><td>Server &amp; website uptime monitoring</td><td class="mono">:3001</td><td>Server-side only — enter Uptime Kuma URL below</td></tr>
+            <tr><td><strong>ntopng Community</strong></td><td>Live LAN/WAN traffic, bandwidth &amp; protocol visibility</td><td class="mono">:3005</td><td>Server-side only — enter ntopng URL below</td></tr>
             <tr><td><strong>Ollama Local AI</strong></td><td>Private 1-click AI Incident &amp; Alert Explainer</td><td class="mono">:11434</td><td>Server-side only — pull <code>qwen2.5:1.5b</code> (8 GB RAM friendly) or <code>llama3.2:1b</code></td></tr>
           </tbody>
         </table>
@@ -1327,6 +1329,9 @@ tr:hover td { background: var(--bg-hover); }
     { key: "uptime_kuma", title: "📈 Uptime Kuma", fields: [
       { k: "url", label: "Uptime Kuma URL", ph: "http://127.0.0.1:3001" },
     ]},
+    { key: "ntopng", title: "🌊 ntopng Traffic", fields: [
+      { k: "url", label: "ntopng Community URL", ph: "http://192.168.1.222:3005" },
+    ]},
     { key: "ollama", title: "🤖 Ollama Local AI", fields: [
       { k: "url", label: "Ollama URL", ph: "http://127.0.0.1:11434" },
       { k: "model", label: "Model", ph: "qwen2.5:1.5b" },
@@ -1522,6 +1527,7 @@ tr:hover td { background: var(--bg-hover); }
       { key: "glpi", icon: "🗂️", title: "GLPI CMDB", info: c => c.online ? (c.api_connected ? `API Linked · ${c.computers ?? 0} PC(s)` : `HTTP ${c.http_status} (add tokens)`) : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
       { key: "kimai", icon: "🗓️", title: "Kimai Timesheets", info: c => c.online ? (c.api_connected ? `API Linked · v${c.version || "2"}` : `HTTP ${c.http_status} (add token)`) : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
       { key: "uptime_kuma", icon: "📈", title: "Uptime Kuma", info: c => c.online ? `HTTP ${c.http_status}` : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
+      { key: "ntopng", icon: "🌊", title: "ntopng Traffic", info: c => c.online ? `Live Traffic · HTTP ${c.http_status}` : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
       { key: "ollama", icon: "🤖", title: "Ollama Local AI", info: c => c.online ? `Model: ${c.model || "qwen2.5:1.5b"}` : (c.configured ? "Offline" : "Not configured"), url: () => "" },
     ];
 
