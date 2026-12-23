@@ -36,9 +36,26 @@ def _ar_entry(name: str, data: bytes) -> bytes:
 def _make_tar_gz(files: list[tuple[str, bytes, int]]) -> bytes:
     buf = io.BytesIO()
     now = int(time.time())
+    seen_dirs: set[str] = set()
     with gzip.GzipFile(fileobj=buf, mode="wb", mtime=now) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as tf:
             for path, content, mode in files:
+                # Emit explicit parent directory entries so dpkg unpacks cleanly on fresh Linux PCs
+                parts = path.split("/")
+                for idx in range(1, len(parts)):
+                    dpath = "/".join(parts[:idx])
+                    if dpath in ("", ".") or dpath in seen_dirs:
+                        continue
+                    seen_dirs.add(dpath)
+                    di = tarfile.TarInfo(name=dpath + "/")
+                    di.type = tarfile.DIRTYPE
+                    di.mode = 0o755
+                    di.mtime = now
+                    di.uid = 0
+                    di.gid = 0
+                    di.uname = "root"
+                    di.gname = "root"
+                    tf.addfile(di)
                 ti = tarfile.TarInfo(name=path)
                 ti.size = len(content)
                 ti.mode = mode
