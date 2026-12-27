@@ -249,6 +249,7 @@ def detect_native_agents(aw_url: str) -> dict[str, str]:
         "meshagent": _check(("meshagent",), ("/usr/local/mesh_services/meshagent/meshagent", r"C:\Program Files\Mesh Agent\MeshAgent.exe")),
         "glpi": _check(("glpi-agent",), ("/usr/bin/glpi-agent", r"C:\Program Files\GLPI-Agent\glpi-agent.bat")),
         "activitywatch": aw_status,
+        "velociraptor": _check(("velociraptor",), ("/usr/local/bin/velociraptor", "/opt/velociraptor/velociraptor", r"C:\Program Files\Velociraptor\Velociraptor.exe")),
     }
 
 
