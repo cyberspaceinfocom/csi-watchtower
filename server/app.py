@@ -64,7 +64,7 @@ from webshield import (
 )
 
 APP_TITLE = "CSI WatchTower"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_PATH = BASE_DIR / "templates" / "index.html"
@@ -216,6 +216,13 @@ DEFAULT_CONNECTORS: dict[str, dict[str, Any]] = {
     },
     "ntopng": {
         "url": os.getenv("NTOPNG_URL", ""),
+    },
+    "velociraptor": {
+        "url": os.getenv("VELOCIRAPTOR_URL", ""),
+    },
+    "dfir_iris": {
+        "url": os.getenv("DFIR_IRIS_URL", ""),
+        "api_key": os.getenv("DFIR_IRIS_API_KEY", ""),
     },
     "ollama": {
         "url": os.getenv("OLLAMA_URL", ""),
@@ -999,7 +1006,7 @@ async def api_overview() -> dict[str, Any]:
     avg_prod = round((prod_sec / denom) * 100, 1) if denom > 0 else 0.0
 
     # Parallel lightweight connector health checks
-    ag_res, waz_res, mesh_res, nax_res, aw_res, glpi_res, kimai_res, kuma_res, ntop_res, oll_res = await asyncio.gather(
+    ag_res, waz_res, mesh_res, nax_res, aw_res, glpi_res, kimai_res, kuma_res, ntop_res, velo_res, iris_res, oll_res = await asyncio.gather(
         adguard_summary(conns["adguard"]),
         wazuh_summary(conns["wazuh"]),
         meshcentral_status(conns["meshcentral"]),
@@ -1009,6 +1016,8 @@ async def api_overview() -> dict[str, Any]:
         kimai_status(conns["kimai"]),
         simple_ping_connector("uptime_kuma", conns["uptime_kuma"]),
         simple_ping_connector("ntopng", conns["ntopng"]),
+        simple_ping_connector("velociraptor", conns["velociraptor"]),
+        simple_ping_connector("dfir_iris", conns["dfir_iris"]),
         simple_ping_connector("ollama", conns["ollama"], "/api/tags"),
     )
 
@@ -1097,6 +1106,8 @@ async def api_overview() -> dict[str, Any]:
             "kimai": kimai_res,
             "uptime_kuma": kuma_res,
             "ntopng": ntop_res,
+            "velociraptor": velo_res,
+            "dfir_iris": iris_res,
             "ollama": {**oll_res, "model": conns["ollama"].get("model", "qwen2.5:1.5b")},
         },
         "unified_feed": feed[:25],
