@@ -23,11 +23,13 @@ Instead of reinventing enterprise open-source engines from scratch, **CSI WatchT
 ┌────────────────────────────────────────┐    ┌───────────────────────────┐
 │     Supported Open-Source Stack        │    │ Upper-Layer Client Bridge │
 │  • Wazuh SIEM (Manager + Indexer)      │    │  watchtower_bridge.py     │
-│  • MeshCentral (Live Remote Desktop)   │    │  (Windows / Linux / macOS)│
-│  • AdGuard Home (DNS / Web Filtering)  │    │  • Bridges ActivityWatch  │
-│  • NetAlertX (+ Host ARP Fallback)     │    │  • Native-Agent Tamper    │
-│  • ActivityWatch · GLPI · Kimai        │    │    Watch (Wazuh/Mesh/GLPI)│
-│  • Uptime Kuma · Ollama Local AI       │    │  • CPU/RAM/Disk/SMART     │
+│  • Falco Runtime + OpenCanary Decoy    │    │  (Windows / Linux / macOS)│
+│  • Trivy / Dockle / OpenVAS VAPT       │    │  • Bridges ActivityWatch  │
+│  • MeshCentral (Live Remote Desktop)   │    │  • Native-Agent Tamper    │
+│  • AdGuard Home & Technitium DNS       │    │    Watch (Wazuh/Mesh/GLPI)│
+│  • NetAlertX (+ Host ARP Fallback)     │    │  • CPU/RAM/Disk/SMART     │
+│  • ActivityWatch · GLPI · Kimai        │    │  • Installed Apps Diff    │
+│  • Uptime Kuma · Prometheus · Ollama   │    │  • USB & Folder File DLP  │
 └────────────────────────────────────────┘    │  • Installed Apps Diff    │
                                               │  • USB & Folder File DLP  │
                                               │  • Offline SQLite Buffer  │

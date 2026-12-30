@@ -17,6 +17,17 @@ CSI WatchTower is **100% MIT licensed** and integrates with every open-source se
 
 ---
 
+## Extended SOC, Runtime & Vulnerability Modules (Via Wazuh SIEM & n8n)
+These companion security modules feed alerts and audit summaries directly into **Wazuh SIEM** (surfaced automatically in **CSI WatchTower → DLP/SIEM**) and **n8n**:
+- **Falco (`modern_ebpf`)**: Container runtime threat detection (shell-in-container, privilege escalation, sensitive file reads) → Wazuh Level 10/12 alerts (`falco_rules.xml`).
+- **OpenCanary (LAN-Only Decoy)**: Isolated internal LAN honeypot (fake SSH, FTP, HTTP NAS login, RDP, SMB; zero WAN exposure) → Wazuh Level 12 intrusion alerts (`opencanary_rules.xml`).
+- **Trivy CLI + Dockle + Docker Bench**: Weekly automated container image CVE, secret, misconfiguration, best-practice & host CIS benchmark audits (`0 MB idle` systemd timer → n8n webhook).
+- **Greenbone OpenVAS (On-Demand)**: Scheduled network/CVE audits & client VAPT PDF reports (`0 MB idle` when stopped).
+- **External Scan Suite (`testssl.sh`, OWASP ZAP, Amass)**: On-demand TLS, passive web baseline, and subdomain auditing (`0 MB idle`).
+- **Prometheus (`>85%` Alert Rules) & Technitium DNS**: Resource threshold alerting (CPU/RAM/Disk/Swap/Container memory) and 27/27 Uptime Kuma availability monitoring.
+
+---
+
 ## Native Client Agents Watched for Tampering
 Every 30 seconds, `watchtower_bridge.py` checks these local services/processes and raises an automatic **HIGH `agent_tamper` DLP alert** if any previously running agent is stopped:
 - `wazuh` (`wazuh-agentd` / `ossec-agentd` / `WazuhSvc`)
