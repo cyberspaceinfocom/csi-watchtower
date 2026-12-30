@@ -382,10 +382,7 @@ $DownloadUrl = "{dl_url}"
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
-# Add Defender exclusions for CSI security agents (prevents false positives on Velociraptor/MeshAgent)
-try {{
-    Add-MpPreference -ExclusionPath "$InstallDir","C:\\Program Files\\Velociraptor","C:\\Program Files\\Mesh Agent" -ErrorAction SilentlyContinue
-}} catch {{}}
+# Note: Avoids modifying AV exclusions programmatically (prevents Avast/Defender Defense-Evasion false positives).
 
 Write-Host "[1/5] Checking Python 3 (ignoring Windows 11 Store stub)..." -ForegroundColor Cyan
 $Py = (Get-Command python -All -ErrorAction SilentlyContinue | Where-Object {{ $_.Source -and ($_.Source -notmatch "WindowsApps") }} | Select-Object -First 1 -ExpandProperty Source)
@@ -413,16 +410,12 @@ Invoke-WebRequest -Uri $DownloadUrl -OutFile "$InstallDir\\watchtower_bridge.py"
 Write-Host "[3/5] Installing agent dependencies (psutil, httpx)..." -ForegroundColor Cyan
 & $Py -m pip install --quiet --upgrade psutil httpx
 {aw_step}
-Write-Host "[5/5] Registering auto-start Windows background service..." -ForegroundColor Cyan
-$Runner = @"
-`$env:WATCHTOWER_SERVER = "$ServerUrl"
-`$env:WATCHTOWER_AGENT_KEY = "$AgentKey"
-& "$Py" "$InstallDir\\watchtower_bridge.py" --interval 30
-"@
-Set-Content -Path "$InstallDir\\run_agent.ps1" -Value $Runner -Encoding UTF8
+Write-Host "[5/5] Registering auto-start Windows background service (via signed pythonw.exe)..." -ForegroundColor Cyan
+$PyW = Join-Path (Split-Path $Py -Parent) "pythonw.exe"
+if (-not (Test-Path $PyW)) {{ $PyW = $Py }}
 
 $TaskName = "CSI-WatchTower-Agent"
-$Action   = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$InstallDir\\run_agent.ps1`""
+$Action   = New-ScheduledTaskAction -Execute $PyW -Argument "`"$InstallDir\\watchtower_bridge.py`" --server `"$ServerUrl`" --key `"$AgentKey`" --interval 30" -WorkingDirectory $InstallDir""
 $T1 = New-ScheduledTaskTrigger -AtStartup
 $T2 = New-ScheduledTaskTrigger -AtLogOn
 $Set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
@@ -433,7 +426,7 @@ Write-Host ""
 Write-Host "SUCCESS! CSI WatchTower Agent is installed & running!" -ForegroundColor Green
 Write-Host "Verify this PC live at: $ServerUrl (Tab 3: Endpoints)" -ForegroundColor Green
 """
-    encoded = base64.b64encode(ps_script.encode("utf-16-le")).decode("ascii")
+    ps_crlf = ps_script.replace("\r\n", "\n").replace("\n", "\r\n")
     return (
         "@echo off\r\n"
         "title CSI WatchTower 1-Click Agent Setup\r\n"
@@ -450,9 +443,13 @@ Write-Host "Verify this PC live at: $ServerUrl (Tab 3: Endpoints)" -ForegroundCo
         f"echo   Server: {srv}\r\n"
         "echo ============================================================\r\n"
         "echo.\r\n"
-        f"powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {encoded}\r\n"
+        'powershell -NoProfile -ExecutionPolicy Bypass -Command "$lines = Get-Content -LiteralPath \'%~f0\'; $i = [Array]::IndexOf($lines, \':: ===POWERSHELL_START===\'); $tmp = Join-Path $env:TEMP \'csi-watchtower-setup.ps1\'; Set-Content -Path $tmp -Value ($lines[($i+1)..($lines.Length-1)] -join [Environment]::NewLine) -Encoding UTF8; & powershell -NoProfile -ExecutionPolicy Bypass -File $tmp; Remove-Item $tmp -Force -ErrorAction SilentlyContinue"\r\n'
         "echo.\r\n"
         "pause\r\n"
+        "exit /b\r\n"
+        ":: ===POWERSHELL_START===\r\n"
+        + ps_crlf
+        + "\r\n"
     )
 
 
