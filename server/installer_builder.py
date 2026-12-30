@@ -179,6 +179,21 @@ if ! command -v aw-tauri >/dev/null 2>&1 && ! command -v aw-qt >/dev/null 2>&1 &
 fi
 """)
 
+    companion_blocks.append(f"""
+# Companion 5: Velociraptor DFIR/EDR Client (auto-enrolled via WatchTower server)
+if ! systemctl is-active --quiet velociraptor_client 2>/dev/null && ! [ -x /usr/local/bin/velociraptor ]; then
+  echo "[CSI WatchTower] Installing Velociraptor DFIR Client..."
+  if curl -fsSLk '{srv}/api/agent/download/velociraptor_client.yaml?key={agent_key}' -o /tmp/velo_client.yaml 2>/dev/null && [ -s /tmp/velo_client.yaml ]; then
+    curl -fsSL https://github.com/Velocidex/velociraptor/releases/download/v0.77/velociraptor-v0.77.6-linux-amd64 -o /usr/local/bin/velociraptor 2>/dev/null || true
+    chmod +x /usr/local/bin/velociraptor 2>/dev/null || true
+    if [ -x /usr/local/bin/velociraptor ]; then
+      /usr/local/bin/velociraptor --config /tmp/velo_client.yaml service install >/dev/null 2>&1 || true
+    fi
+    rm -f /tmp/velo_client.yaml
+  fi
+fi
+""")
+
     aw_block = "\n".join(companion_blocks)
 
     postinst = f"""#!/bin/sh
@@ -290,7 +305,7 @@ Write-Host "[Companion] Installing & enrolling Wazuh SIEM Agent -> {whost} ..." 
 try {{
     if (-not (Get-Service WazuhSvc -ErrorAction SilentlyContinue)) {{
         $WazMsi = "$env:TEMP\\wazuh-agent.msi"
-        Invoke-WebRequest -Uri "https://packages.wazuh.com/4.x/windows/wazuh-agent-4.14.0-1.msi" -OutFile $WazMsi -UseBasicParsing
+        Invoke-WebRequest -Uri "https://packages.wazuh.com/4.x/windows/wazuh-agent-4.14.11-1.msi" -OutFile $WazMsi -UseBasicParsing
         Start-Process msiexec.exe -Wait -ArgumentList "/i `"$WazMsi`" /q WAZUH_MANAGER=`"{whost}`"{wpass_arg}"
         Start-Service WazuhSvc -ErrorAction SilentlyContinue
         Remove-Item $WazMsi -Force -ErrorAction SilentlyContinue
@@ -338,6 +353,23 @@ Write-Host "[Companion] Installing ActivityWatch via winget..." -ForegroundColor
 try {
     winget install --id ActivityWatch.ActivityWatch -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
 } catch {}
+""")
+
+    extra_steps.append(f"""
+Write-Host "[Companion] Installing Velociraptor DFIR/EDR Client..." -ForegroundColor Cyan
+try {{
+    if (-not (Get-Service Velociraptor -ErrorAction SilentlyContinue)) {{
+        $VeloDir = "C:\\Program Files\\Velociraptor"
+        New-Item -ItemType Directory -Force -Path $VeloDir | Out-Null
+        $VeloCfg = "$VeloDir\\client.config.yaml"
+        Invoke-WebRequest -Uri "{srv}/api/agent/download/velociraptor_client.yaml?key={agent_key}" -OutFile $VeloCfg -UseBasicParsing
+        if (Test-Path $VeloCfg) {{
+            $VeloExe = "$VeloDir\\velociraptor.exe"
+            Invoke-WebRequest -Uri "https://github.com/Velocidex/velociraptor/releases/download/v0.77/velociraptor-v0.77.6-windows-amd64.exe" -OutFile $VeloExe -UseBasicParsing
+            & $VeloExe --config $VeloCfg service install | Out-Null
+        }}
+    }}
+}} catch {{ Write-Host "  (Velociraptor install skipped: $_)" -ForegroundColor Yellow }}
 """)
 
     aw_step = "\n".join(extra_steps)

@@ -253,7 +253,7 @@ DEFAULT_CONNECTORS: dict[str, dict[str, Any]] = {
     },
     "technitium": {
         "url": os.getenv("TECHNITIUM_URL", "http://127.0.0.1:5380"),
-        "public_url": os.getenv("TECHNITIUM_PUBLIC_URL", "http://192.168.1.222:5380"),
+        "public_url": os.getenv("TECHNITIUM_PUBLIC_URL", "http://127.0.0.1:5380"),
     },
     "alerts": {
         "enabled": False,
@@ -1150,7 +1150,7 @@ async def api_overview() -> dict[str, Any]:
             "secscan": secscan_res,
             "openvas": openvas_res,
             "prometheus": prom_res,
-            "technitium": {**tech_res, "url": (conns.get("technitium") or {}).get("public_url") or "http://192.168.1.222:5380"},
+            "technitium": {**tech_res, "url": (conns.get("technitium") or {}).get("public_url") or "http://127.0.0.1:5380"},
             "ollama": {**oll_res, "model": conns["ollama"].get("model", "qwen2.5:1.5b")},
         },
         "unified_feed": feed[:25],
@@ -1870,6 +1870,44 @@ echo "======================================================================"
     return PlainTextResponse(script)
 
 
+@app.get("/api/agent/version")
+async def api_agent_version(
+    request: Request,
+    key: str = "",
+    x_watchtower_agent_key: str = Header(default=""),
+) -> dict[str, Any]:
+    expected = _get_agent_key()
+    supplied = (x_watchtower_agent_key or key).strip()
+    if AUTH_PASSWORD and not _is_authenticated(request):
+        if not supplied or not hmac.compare_digest(supplied, expected):
+            raise HTTPException(status_code=401, detail="Valid agent key required")
+    agent_file = BASE_DIR.parent / "agent" / "watchtower_bridge.py"
+    if not agent_file.is_file():
+        raise HTTPException(status_code=404, detail="Agent script not found")
+    raw = agent_file.read_bytes()
+    sha = hashlib.sha256(raw).hexdigest()
+    m = re.search(r'^AGENT_VERSION\s*=\s*"([^"]+)"', raw.decode("utf-8", errors="ignore"), re.M)
+    ver = m.group(1) if m else APP_VERSION
+    return {"status": "ok", "version": ver, "sha256": sha}
+
+
+@app.get("/api/agent/download/velociraptor_client.yaml")
+async def api_download_velociraptor_cfg(
+    request: Request,
+    key: str = "",
+    x_watchtower_agent_key: str = Header(default=""),
+) -> PlainTextResponse:
+    expected = _get_agent_key()
+    supplied = (x_watchtower_agent_key or key).strip()
+    if AUTH_PASSWORD and not _is_authenticated(request):
+        if not supplied or not hmac.compare_digest(supplied, expected):
+            raise HTTPException(status_code=401, detail="Valid agent key required")
+    cfg_path = Path(os.getenv("VELOCIRAPTOR_CLIENT_CONFIG", "/host_sec/velociraptor/client.config.yaml"))
+    if not cfg_path.is_file():
+        raise HTTPException(status_code=404, detail="Velociraptor client.config.yaml not mounted")
+    return PlainTextResponse(cfg_path.read_text(encoding="utf-8"))
+
+
 @app.get("/api/onboarding/script")
 async def api_onboarding_script(
     request: Request,
@@ -1901,7 +1939,7 @@ Write-Host "[CSI WatchTower] Installing & enrolling Wazuh SIEM Agent -> {wh} ...
 try {{
     if (-not (Get-Service WazuhSvc -ErrorAction SilentlyContinue)) {{
         $WazMsi = "$env:TEMP\\wazuh-agent.msi"
-        Invoke-WebRequest -Uri "https://packages.wazuh.com/4.x/windows/wazuh-agent-4.14.0-1.msi" -OutFile $WazMsi -UseBasicParsing
+        Invoke-WebRequest -Uri "https://packages.wazuh.com/4.x/windows/wazuh-agent-4.14.11-1.msi" -OutFile $WazMsi -UseBasicParsing
         Start-Process msiexec.exe -Wait -ArgumentList "/i `"$WazMsi`" /q WAZUH_MANAGER=`"{wh}`"{wpass_arg}"
         Start-Service WazuhSvc -ErrorAction SilentlyContinue
         Remove-Item $WazMsi -Force -ErrorAction SilentlyContinue

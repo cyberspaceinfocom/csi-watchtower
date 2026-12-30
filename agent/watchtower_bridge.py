@@ -45,7 +45,7 @@ try:
 except ImportError:
     psutil = None
 
-AGENT_VERSION = "2.1.0"
+AGENT_VERSION = "2.2.0"
 DEFAULT_STATE_DIR = Path(os.getenv("WATCHTOWER_STATE_DIR", str(Path.home() / ".csi-watchtower-agent")))
 
 
@@ -991,7 +991,56 @@ def main() -> None:
     prev_folders: dict[str, dict[str, float]] = {}
     last_apps_ts = 0.0
     last_ss_ts = 0.0
+    last_self_update_ts = time.time() - 21540.0  # first check ~60s after boot
+    last_comp_update_ts = 0.0
     policy: dict[str, Any] = {}
+
+    def _try_self_update(c: httpx.Client) -> None:
+        try:
+            script_path = Path(__file__).resolve()
+            if not script_path.is_file() or not os.access(script_path, os.W_OK):
+                return
+            r = c.get(f"{server}/api/agent/version", headers=headers, timeout=10.0)
+            if r.status_code != 200:
+                return
+            remote_sha = (r.json() or {}).get("sha256", "")
+            local_sha = hashlib.sha256(script_path.read_bytes()).hexdigest()
+            if not remote_sha or remote_sha == local_sha:
+                return
+            dl = c.get(f"{server}/api/agent/download/watchtower_bridge.py", headers=headers, timeout=20.0)
+            if dl.status_code != 200 or len(dl.content) < 5000:
+                return
+            if hashlib.sha256(dl.content).hexdigest() != remote_sha:
+                return
+            tmp_path = script_path.with_suffix(".py.new")
+            tmp_path.write_bytes(dl.content)
+            chk = subprocess.run([sys.executable, "-m", "py_compile", str(tmp_path)], capture_output=True, timeout=15)
+            if chk.returncode != 0:
+                tmp_path.unlink(missing_ok=True)
+                return
+            os.replace(tmp_path, script_path)
+            print(f"[WatchTower Agent] Auto-updated to {(r.json() or {}).get('version', 'latest')}; restarting...")
+            os.execv(sys.executable, [sys.executable] + sys.argv)
+        except Exception:
+            pass
+
+    def _try_companion_updates() -> None:
+        try:
+            sys_os = platform.system().lower()
+            if sys_os == "linux" and os.geteuid() == 0 and shutil.which("apt-get"):
+                subprocess.Popen(
+                    ["bash", "-c", "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y -qq wazuh-agent glpi-agent >/dev/null 2>&1 || true"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            elif sys_os == "windows" and shutil.which("winget"):
+                subprocess.Popen(
+                    ["winget", "upgrade", "--id", "ActivityWatch.ActivityWatch", "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+        except Exception:
+            pass
 
     print(f"[CSI WatchTower Agent v{AGENT_VERSION}] endpoint={endpoint_id} host={socket.gethostname()} -> {server}")
 
@@ -1011,6 +1060,12 @@ def main() -> None:
 
             # 3. Installed Software Inventory (on startup & every 6 hours)
             now_t = time.time()
+            if not args.once and (now_t - last_self_update_ts >= 21600):
+                last_self_update_ts = now_t
+                _try_self_update(client)
+            if not args.once and (now_t - last_comp_update_ts >= 86400):
+                last_comp_update_ts = now_t
+                _try_companion_updates()
             if now_t - last_apps_ts >= 21600:
                 apps = collect_installed_apps()
                 if apps:
