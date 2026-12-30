@@ -45,7 +45,7 @@ try:
 except ImportError:
     psutil = None
 
-AGENT_VERSION = "2.2.0"
+AGENT_VERSION = "2.2.1"
 DEFAULT_STATE_DIR = Path(os.getenv("WATCHTOWER_STATE_DIR", str(Path.home() / ".csi-watchtower-agent")))
 
 
@@ -992,7 +992,7 @@ def main() -> None:
     last_apps_ts = 0.0
     last_ss_ts = 0.0
     last_self_update_ts = time.time() - 21540.0  # first check ~60s after boot
-    last_comp_update_ts = 0.0
+    last_comp_update_ts = time.time() - 85500.0  # wait 15 min after boot before companion check
     policy: dict[str, Any] = {}
 
     def _try_self_update(c: httpx.Client) -> None:
@@ -1029,7 +1029,7 @@ def main() -> None:
             sys_os = platform.system().lower()
             if sys_os == "linux" and os.geteuid() == 0 and shutil.which("apt-get"):
                 subprocess.Popen(
-                    ["bash", "-c", "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y -qq wazuh-agent glpi-agent >/dev/null 2>&1 || true"],
+                    ["nice", "-n", "19", "ionice", "-c", "3", "bash", "-c", "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y -qq wazuh-agent glpi-agent >/dev/null 2>&1 || true"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
