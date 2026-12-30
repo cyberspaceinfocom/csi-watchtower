@@ -1539,6 +1539,12 @@ tr:hover td { background: var(--bg-hover); }
       { key: "ntopng", icon: "🌊", title: "ntopng Traffic", info: c => c.online ? `Live Traffic · HTTP ${c.http_status}` : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
       { key: "velociraptor", icon: "🦖", title: "Velociraptor DFIR", info: c => c.online ? `DFIR Ready · HTTP ${c.http_status}` : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
       { key: "dfir_iris", icon: "🚨", title: "DFIR-IRIS SOAR", info: c => c.online ? `IR Active · HTTP ${c.http_status}` : (c.configured ? "Offline" : "Not configured"), url: c => c.url },
+      { key: "falco", icon: "🦅", title: "Falco Runtime", info: c => c.online ? `eBPF Active · ${c.alerts ?? 0} alert(s)` : "Offline", url: () => "" },
+      { key: "opencanary", icon: "🐤", title: "OpenCanary Decoy", info: c => c.online ? `${c.decoy_ip || "192.168.1.225"} · ${c.alerts ?? 0} hit(s)` : "Offline", url: () => "" },
+      { key: "secscan", icon: "🔎", title: "Trivy + Dockle CIS", info: c => c.online ? (c.latest ? `CRIT ${c.latest.trivy_critical ?? 0} · HIGH ${c.latest.trivy_high ?? 0} · Dockle ${c.latest.dockle_warn ?? 0}` : "Weekly Timer Ready (Sun 03:00)") : "Not configured", url: () => "" },
+      { key: "openvas", icon: "🧪", title: "Greenbone OpenVAS", info: c => c.active ? "VAPT Scan Running (:9392)" : "On-Demand Standby (0 MB Idle)", url: c => c.url },
+      { key: "prometheus", icon: "🔥", title: "Prometheus Rules", info: c => c.online ? `${c.rules ?? 0} rules (>85%) · ${c.firing ?? 0} firing` : "Offline", url: c => c.url },
+      { key: "technitium", icon: "🌐", title: "Technitium DNS", info: c => c.online ? `DNS Active · HTTP ${c.http_status}` : "Offline", url: c => c.url },
       { key: "ollama", icon: "🤖", title: "Ollama Local AI", info: c => c.online ? `Model: ${c.model || "qwen2.5:1.5b"}` : (c.configured ? "Offline" : "Not configured"), url: () => "" },
     ];
 

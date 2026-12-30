@@ -36,11 +36,16 @@ from connectors import (
     adguard_add_blocklist_url,
     adguard_summary,
     adguard_toggle_policy,
+    falco_status,
     glpi_status,
     kimai_status,
     meshcentral_status,
     netalertx_devices,
     ollama_explain,
+    opencanary_status,
+    openvas_status,
+    prometheus_status,
+    secscan_status,
     simple_ping_connector,
     wazuh_summary,
 )
@@ -227,6 +232,28 @@ DEFAULT_CONNECTORS: dict[str, dict[str, Any]] = {
     "ollama": {
         "url": os.getenv("OLLAMA_URL", ""),
         "model": os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b"),
+    },
+    "falco": {
+        "health_url": os.getenv("FALCO_HEALTH_URL", "http://127.0.0.1:8765/healthz"),
+        "log_path": os.getenv("FALCO_LOG_PATH", "/host_sec/falco/falco.json"),
+    },
+    "opencanary": {
+        "decoy_ip": os.getenv("OPENCANARY_IP", "192.168.1.225"),
+        "log_path": os.getenv("OPENCANARY_LOG_PATH", "/host_sec/opencanary/opencanary.log"),
+    },
+    "secscan": {
+        "base_dir": os.getenv("SECSCAN_DIR", "/host_sec/secscan"),
+    },
+    "openvas": {
+        "url": os.getenv("OPENVAS_URL", "http://192.168.1.222:9392"),
+    },
+    "prometheus": {
+        "url": os.getenv("PROMETHEUS_URL", "http://127.0.0.1:9090"),
+        "public_url": os.getenv("PROMETHEUS_PUBLIC_URL", "http://192.168.1.222:9090/alerts"),
+    },
+    "technitium": {
+        "url": os.getenv("TECHNITIUM_URL", "http://127.0.0.1:5380"),
+        "public_url": os.getenv("TECHNITIUM_PUBLIC_URL", "http://192.168.1.222:5380"),
     },
     "alerts": {
         "enabled": False,
@@ -1006,7 +1033,11 @@ async def api_overview() -> dict[str, Any]:
     avg_prod = round((prod_sec / denom) * 100, 1) if denom > 0 else 0.0
 
     # Parallel lightweight connector health checks
-    ag_res, waz_res, mesh_res, nax_res, aw_res, glpi_res, kimai_res, kuma_res, ntop_res, velo_res, iris_res, oll_res = await asyncio.gather(
+    (
+        ag_res, waz_res, mesh_res, nax_res, aw_res, glpi_res, kimai_res,
+        kuma_res, ntop_res, velo_res, iris_res, oll_res,
+        falco_res, canary_res, secscan_res, openvas_res, prom_res, tech_res,
+    ) = await asyncio.gather(
         adguard_summary(conns["adguard"]),
         wazuh_summary(conns["wazuh"]),
         meshcentral_status(conns["meshcentral"]),
@@ -1019,6 +1050,12 @@ async def api_overview() -> dict[str, Any]:
         simple_ping_connector("velociraptor", conns["velociraptor"]),
         simple_ping_connector("dfir_iris", conns["dfir_iris"]),
         simple_ping_connector("ollama", conns["ollama"], "/api/tags"),
+        falco_status(conns.get("falco") or {}),
+        opencanary_status(conns.get("opencanary") or {}),
+        secscan_status(conns.get("secscan") or {}),
+        openvas_status(conns.get("openvas") or {}),
+        prometheus_status(conns.get("prometheus") or {}),
+        simple_ping_connector("technitium", conns.get("technitium") or {"url": "http://127.0.0.1:5380"}),
     )
 
     # Sync discovered LAN devices into DB so rogue count is always live
@@ -1108,6 +1145,12 @@ async def api_overview() -> dict[str, Any]:
             "ntopng": ntop_res,
             "velociraptor": velo_res,
             "dfir_iris": iris_res,
+            "falco": falco_res,
+            "opencanary": canary_res,
+            "secscan": secscan_res,
+            "openvas": openvas_res,
+            "prometheus": prom_res,
+            "technitium": {**tech_res, "url": (conns.get("technitium") or {}).get("public_url") or "http://192.168.1.222:5380"},
             "ollama": {**oll_res, "model": conns["ollama"].get("model", "qwen2.5:1.5b")},
         },
         "unified_feed": feed[:25],

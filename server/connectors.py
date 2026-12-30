@@ -656,3 +656,119 @@ async def ollama_explain(cfg: dict[str, Any], prompt: str) -> dict[str, Any]:
         r.raise_for_status()
         data = r.json()
         return {"status": "ok", "model": model, "response": data.get("response", "").strip()}
+
+
+# ---------- 7. Extended SOC Modules (Falco, OpenCanary, SecScan, OpenVAS, Prometheus) ----------
+
+async def falco_status(cfg: dict[str, Any]) -> dict[str, Any]:
+    health_url = (cfg.get("health_url") or "http://127.0.0.1:8765/healthz").strip()
+    log_path = (cfg.get("log_path") or "/host_sec/falco/falco.json").strip()
+    online = False
+    alerts = 0
+    try:
+        async with await _client(verify_ssl=False, timeout=3.0) as c:
+            r = await c.get(health_url)
+            online = r.status_code == 200
+    except Exception:
+        pass
+    try:
+        if os.path.exists(log_path):
+            if not online:
+                online = True
+            with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if line.strip():
+                        alerts += 1
+    except Exception:
+        pass
+    return {"name": "falco", "configured": True, "online": online, "alerts": alerts, "driver": "modern_ebpf"}
+
+
+async def opencanary_status(cfg: dict[str, Any]) -> dict[str, Any]:
+    log_path = (cfg.get("log_path") or "/host_sec/opencanary/opencanary.log").strip()
+    decoy_ip = (cfg.get("decoy_ip") or "192.168.1.225").strip()
+    online = False
+    alerts = 0
+    try:
+        if os.path.exists(log_path):
+            with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        ev = json.loads(line)
+                        lt = int(ev.get("logtype") or 0)
+                        if lt == 1001:
+                            online = True
+                        elif lt > 0:
+                            online = True
+                            alerts += 1
+                    except Exception:
+                        pass
+    except Exception:
+        pass
+    return {"name": "opencanary", "configured": True, "online": online, "decoy_ip": decoy_ip, "alerts": alerts}
+
+
+async def secscan_status(cfg: dict[str, Any]) -> dict[str, Any]:
+    base_dir = (cfg.get("base_dir") or "/host_sec/secscan").strip()
+    reports_dir = os.path.join(base_dir, "reports")
+    ready = os.path.isdir(base_dir)
+    latest = None
+    try:
+        if os.path.isdir(reports_dir):
+            dirs = sorted(
+                [d for d in os.listdir(reports_dir) if os.path.isdir(os.path.join(reports_dir, d))],
+                reverse=True,
+            )
+            for d in dirs:
+                sf = os.path.join(reports_dir, d, "summary.json")
+                if os.path.isfile(sf):
+                    with open(sf, "r", encoding="utf-8") as f:
+                        latest = json.load(f)
+                    break
+    except Exception:
+        pass
+    return {"name": "secscan", "configured": True, "online": ready, "latest": latest}
+
+
+async def prometheus_status(cfg: dict[str, Any]) -> dict[str, Any]:
+    url = (cfg.get("url") or "http://127.0.0.1:9090").strip().rstrip("/")
+    pub_url = (cfg.get("public_url") or "http://192.168.1.222:9090/alerts").strip()
+    try:
+        async with await _client(verify_ssl=False, timeout=4.0) as c:
+            r = await c.get(f"{url}/api/v1/rules")
+            if r.status_code == 200:
+                groups = ((r.json() or {}).get("data") or {}).get("groups") or []
+                rules = [rl for g in groups for rl in (g.get("rules") or [])]
+                firing = sum(1 for rl in rules if rl.get("state") == "firing")
+                return {
+                    "name": "prometheus",
+                    "configured": True,
+                    "online": True,
+                    "rules": len(rules),
+                    "firing": firing,
+                    "url": pub_url,
+                }
+    except Exception:
+        pass
+    return {"name": "prometheus", "configured": True, "online": False, "rules": 0, "firing": 0, "url": pub_url}
+
+
+async def openvas_status(cfg: dict[str, Any]) -> dict[str, Any]:
+    url = (cfg.get("url") or "http://192.168.1.222:9392").strip().rstrip("/")
+    active = False
+    try:
+        async with await _client(verify_ssl=False, timeout=2.5) as c:
+            r = await c.get(url)
+            active = r.status_code < 500
+    except Exception:
+        pass
+    return {
+        "name": "openvas",
+        "configured": True,
+        "online": True,
+        "active": active,
+        "url": url if active else "",
+    }
