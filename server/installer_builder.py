@@ -382,14 +382,25 @@ $DownloadUrl = "{dl_url}"
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
-Write-Host "[1/5] Checking Python 3..." -ForegroundColor Cyan
-$Py = (Get-Command python -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
-if (-not $Py) {{ $Py = (Get-Command py -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source) }}
+# Add Defender exclusions for CSI security agents (prevents false positives on Velociraptor/MeshAgent)
+try {{
+    Add-MpPreference -ExclusionPath "$InstallDir","C:\\Program Files\\Velociraptor","C:\\Program Files\\Mesh Agent" -ErrorAction SilentlyContinue
+}} catch {{}}
+
+Write-Host "[1/5] Checking Python 3 (ignoring Windows 11 Store stub)..." -ForegroundColor Cyan
+$Py = (Get-Command python -All -ErrorAction SilentlyContinue | Where-Object {{ $_.Source -and ($_.Source -notmatch "WindowsApps") }} | Select-Object -First 1 -ExpandProperty Source)
+if (-not $Py) {{ $Py = (Get-Command py -All -ErrorAction SilentlyContinue | Where-Object {{ $_.Source -and ($_.Source -notmatch "WindowsApps") }} | Select-Object -First 1 -ExpandProperty Source) }}
+if (-not $Py) {{
+    $Py = (Get-ChildItem -Path "C:\\Program Files\\Python3*\\python.exe","$env:LOCALAPPDATA\\Programs\\Python\\Python3*\\python.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName)
+}}
 if (-not $Py) {{
     Write-Host "Installing Python 3.12 automatically via winget..." -ForegroundColor Yellow
     winget install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements
     $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
-    $Py = (Get-Command python -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+    $Py = (Get-Command python -All -ErrorAction SilentlyContinue | Where-Object {{ $_.Source -and ($_.Source -notmatch "WindowsApps") }} | Select-Object -First 1 -ExpandProperty Source)
+    if (-not $Py) {{
+        $Py = (Get-ChildItem -Path "C:\\Program Files\\Python3*\\python.exe","$env:LOCALAPPDATA\\Programs\\Python\\Python3*\\python.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName)
+    }}
 }}
 if (-not $Py) {{
     Write-Host "ERROR: Python 3 not found. Please install Python 3 from https://www.python.org/downloads/ (check 'Add Python to PATH') and double-click this file again." -ForegroundColor Red
